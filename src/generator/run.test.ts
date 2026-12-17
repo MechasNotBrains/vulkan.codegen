@@ -4,8 +4,8 @@
 import { describe, it, expect, spyOn, beforeAll, afterAll } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { tests_folder_create, tests_folders_remove } from "./tests"
-import { generator_run, generator_error, generator_Prefix, generator_Outdir } from "./run"
+import { tests_folder_create, tests_folders_remove, tests_Root } from "./tests"
+import { generator_run, generator_error, generator_Prefix } from "./run"
 import { types_Module } from "./types/base"
 import { functions_Module } from "./functions"
 import { modules_Paths } from "./modules"
@@ -35,12 +35,13 @@ describe("mvulkan.generator | error", () => {
 // @section Generator: Run
 //____________________________
 describe("mvulkan.generator | run", () => {
-  const project = join(import.meta.dir, "..", "..", "..")
+  const project = tests_Root
   const folder  = folder_create()
   const output  = join(folder, "vulkan.atf")
   let   code    = -1
-  const minim   = (path :string) => join(project, generator_Outdir, path.replace(/\.atf$/, ".zm"))
-  beforeAll(() => { code = generator_run(project, output, {}) }, 120_000)
+  const outdir  = folder_create()
+  const minim   = (path :string) => join(outdir, path.replace(/\.atf$/, ".zm"))
+  beforeAll(() => { code = generator_run(project, output, outdir, {}) }, 120_000)
 
   it("succeeds", () => {
     expect(code).toBe(0)
@@ -81,16 +82,27 @@ describe("mvulkan.generator | run", () => {
     expect(readFileSync(minim(modules_Paths.allocator), "utf8")).toContain("namespace Fn:\n")
   })
 
+  it("declares the function pointer types as pointers to procedures with the C calling convention", () => {
+    expect(readFileSync(minim(functions_Module), "utf8")).toContain("= ptr proc (")
+    expect(readFileSync(minim(modules_Paths.allocator), "utf8")).toContain("{.callconv:c.}")
+  })
+
+  it("declares the ok and check helpers on the result type", () => {
+    const code = readFileSync(minim(modules_Paths.result), "utf8")
+    expect(code).toContain("proc ok (")
+    expect(code).toContain("proc check (")
+  })
+
   it("leaves out the spec pragmas of the types module", () => {
     expect(readFileSync(minim(types_Module), "utf8")).not.toContain("{.require")
   })
 
   it("fails when the root has no VulkanObjectAST scripts", () => {
-    expect(generator_run(folder_create(), join(folder_create(), "vulkan.atf"), {})).toBe(1)
+    expect(generator_run(folder_create(), join(folder_create(), "vulkan.atf"), folder_create(), {})).toBe(1)
   })
 
   it("fails when no python binary is found", () => {
-    expect(generator_run(project, join(folder_create(), "vulkan.atf"), { PYTHON: "mvulkan-python-that-does-not-exist" })).toBe(1)
+    expect(generator_run(project, join(folder_create(), "vulkan.atf"), folder_create(), { PYTHON: "mvulkan-python-that-does-not-exist" })).toBe(1)
   })
 })
 

@@ -6,7 +6,7 @@ import { describe, it, expect, afterAll } from "bun:test"
 // @deps std
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { tests_folder_create, tests_folders_remove } from "./tests"
+import { tests_folder_create, tests_folders_remove, tests_Root } from "./tests"
 // @deps generator
 import {
   vko_scripts_find,
@@ -52,7 +52,7 @@ describe("mvulkan.generator.VulkanObjectAST | scripts_find", () => {
 //____________________________
 describe("mvulkan.generator.VulkanObjectAST | run", () => {
   const python  = Bun.which("python3") ?? Bun.which("python") ?? ""
-  const project = join(import.meta.dir, "..", "..", "..")
+  const project = tests_Root
   const scripts = vko_scripts_find(project) ?? ""
   const spec    = join(scripts, "vulkan_object", "src", "vulkan_object", "vk.xml")
 

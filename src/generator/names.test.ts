@@ -13,7 +13,7 @@ import {
 // @deps generator
 import {
   names_path, names_rename, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
-  names_enum_value, names_constant, names_Members, names_Fields, names_Qualifiers, names_Values,
+  names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values,
 } from "./names"
 import { modules_Owners } from "./modules"
 
@@ -236,6 +236,26 @@ describe("mvulkan.generator.names | function", () => {
 })
 
 
+describe("mvulkan.generator.names | enum prefix", () => {
+  it("must give the prefix of its type when the value starts with it", () => {
+    expect(names_enum_prefix("VK_GIZMO_KIND_SPIN_EXT", "VkGizmoKindEXT", Tags)).toBe("VK_GIZMO_KIND_")
+  })
+
+  it("must give the vk prefix when the value does not start with the prefix of its type", () => {
+    expect(names_enum_prefix("VK_SPIN", "VkGizmoKind", Tags)).toBe("VK_")
+  })
+})
+
+
+describe("mvulkan.generator.names | enum suffixed", () => {
+  it("must remove the prefix, the vendor tag and the bit suffix, and keep the suffixes the value table gives", () => {
+    names_Values.VK_GIZMO_KIND_ = ["_INFO"]
+    expect(names_enum_suffixed("VK_GIZMO_KIND_SPIN_INFO_EXT", "VkGizmoKind", Tags)).toBe("SPIN_INFO")
+    delete names_Values.VK_GIZMO_KIND_
+  })
+})
+
+
 describe("mvulkan.generator.names | enum value", () => {
   it("must remove the prefix of its type from an enum value", () => {
     expect(names_enum_value("VK_GIZMO_KIND_SPIN_FAST", "VkGizmoKind", Tags)).toBe("spin_fast")
@@ -243,6 +263,10 @@ describe("mvulkan.generator.names | enum value", () => {
 
   it("must remove only the vk prefix from an enum value that does not start with the prefix of its type", () => {
     expect(names_enum_value("VK_SPIN_FAST", "VkGizmo", Tags)).toBe("spin_fast")
+  })
+
+  it("must remove the prefix of its type from an enum value when the type has a vendor tag", () => {
+    expect(names_enum_value("VK_GIZMO_KIND_SPIN_EXT", "VkGizmoKindEXT", Tags)).toBe("spin")
   })
 
   it("must remove the vendor tag and the bit suffix from an enum value", () => {
@@ -258,6 +282,12 @@ describe("mvulkan.generator.names | enum value", () => {
 
 
 describe("mvulkan.generator.names | constant", () => {
+  it("must give a constant the name that the constants table gives it", () => {
+    names_Constants.VK_GIZMO = "Gizmo"
+    expect(names_constant("VK_GIZMO", Tags)).toEqual({ module: "base", name: "Gizmo" })
+    delete names_Constants.VK_GIZMO
+  })
+
   it("must place a constant in the module of its owner word, keeping a word that does not name that module, and with max last", () => {
     modules_Owners.gizmo = "application"
     expect(names_constant("VK_MAX_GIZMO_SPIN_SIZE", Tags)).toEqual({ module: "application", name: "gizmo_spin_size_max" })

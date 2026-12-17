@@ -229,7 +229,7 @@ describe("mvulkan.generator.object | create", () => {
 
   it("must separate each type of the subtypes section from the type before it", () => {
     expect(tests_rendered(object_create(spec_create(), Tags, instance_Config))).toContain(
-      "type Flag = enum\n" +
+      "type Flag {.backing:i32.}= enum\n" +
       "  enumerate_portability = 0\n" +
       "#___________________\n" +
       "type Flags = vk.Flags32[Flag]\n" +
@@ -238,12 +238,16 @@ describe("mvulkan.generator.object | create", () => {
     )
   })
 
+  it("must back the flag bits enum with i32", () => {
+    expect(tests_rendered(object_create(spec_create(), Tags, instance_Config))).toContain("type Flag {.backing:i32.}= enum\n")
+  })
+
   it("must declare the types of the object under their own section after the type", () => {
     expect(tests_rendered(object_create(spec_create(), Tags, instance_Config))).toContain(
       "#_______________________________________\n" +
       "# @section Subtypes\n" +
       "#_____________________________\n" +
-      "type Flag = enum\n"
+      "type Flag {.backing:i32.}= enum\n"
     )
   })
 

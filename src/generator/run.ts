@@ -16,7 +16,8 @@ import { object_create, object_Pragmas } from "./object/create"
 import { object_header, module_header, module_sections, module_groups, header_members_unresolved } from "./object/header"
 import { modules_registry, modules_members, modules_Paths } from "./modules"
 import { instance_Config } from "./object/instance"
-import { functions_module } from "./functions"
+import { result_module } from "./object/result"
+import { functions_module, functions_convert } from "./functions"
 import { constants_names, constants_declare } from "./constants"
 import { python_find } from "./tools"
 import {
@@ -70,11 +71,10 @@ export function runic_run (root :string, input :string, output :string) :number 
 //______________________________________
 // @section Generator: Run
 //____________________________
-export const generator_Outdir = join("src", "mvulkan", "generated")
-//__________________
 export function generator_run (
     root   : string,
     output : string,
+    outdir : string,
     env    : Record<string, string | undefined>,
   ) :number {
   const python = python_find(env)
@@ -100,8 +100,9 @@ export function generator_run (
   generator_module_convert(object, handles, tags, owners, constants)
   const functions = functions_module(ast, tags, owners)
   generator_module_convert(functions, handles, tags, owners, constants)
-  const declared = constants_declare(ast, tags, Object.fromEntries(generator_Declared.map((key) => [key, declare_module(ast, declare_names(key), key, tags, owners)])))
+  const declared = constants_declare(ast, tags, Object.fromEntries(generator_Declared.map((key) => [key, declare_module(ast, declare_names(key), key, tags, owners, handles)])))
   for (const module of Object.values(declared)) generator_module_convert(module, handles, tags, owners, constants)
+  if (declared.result !== undefined) result_module(declared.result)
   const typesAst   = types_module(ast, tags)
   atf_pragma_filter(typesAst, object_Pragmas)
   for (const module of [typesAst, functions, ...Object.values(declared)]) module_sections(module, 0, module_groups(module, 0))
@@ -115,7 +116,7 @@ export function generator_run (
   ])].sort()
   if (unresolved.length > 0) generator_error("Names that no module declares:", unresolved.join(", "))
   for (const module of [typesAst, functions, ...Object.values(declared), object]) {
-    const written = generator_module_write(root, output, module)
+    const written = generator_module_write(root, output, outdir, module)
     if (written !== 0) return written
   }
   return 0
@@ -127,12 +128,13 @@ export function generator_module_convert (module :astTF, handles :string[], tags
   pointers_convert(module)
   names_rename(module, handles, tags, owners, constants)
   atf_pragma_filter(module, object_Pragmas)
+  functions_convert(module)
 }
 //__________________
-export function generator_module_write (root :string, output :string, ast :astTF) :number {
+export function generator_module_write (root :string, output :string, outdir :string, ast :astTF) :number {
   const path = atf_module(ast, 0).path
   const atf  = join(dirname(output), path)
   writeFileSync(atf, JSON.stringify(ast))
-  return runic_run(root, atf, join(root, generator_Outdir, path.replace(/\.atf$/, ".zm")))
+  return runic_run(root, atf, join(outdir, path.replace(/\.atf$/, ".zm")))
 }
 

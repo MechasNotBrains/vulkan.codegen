@@ -7,10 +7,10 @@ import { describe, it, expect } from "bun:test"
 import type { astTF, Identifier, Location } from "@heysokam/astTF"
 import {
   atf_create, atf_add_module, atf_add_statement, atf_add_type, atf_add_procedure, atf_add_identifier, atf_add_binding,
-  atf_statement_chain, atf_module, atf_source,
+  atf_statement_chain, atf_module, atf_source, atf_add_expression_identifier,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { functions_module, functions_namespace, functions_namespaces, functions_declarations, functions_Module, functions_Spec } from "./functions"
+import { functions_module, functions_namespace, functions_namespaces, functions_declarations, functions_pointer, functions_convert, functions_convert_chain, functions_Module, functions_Spec } from "./functions"
 import { tests_rendered } from "./tests"
 
 
@@ -61,6 +61,49 @@ describe("mvulkan.generator | functions", () => {
   it("must declare the function pointer types one after another, without separators", () => {
     expect(tests_rendered(functions_module(spec_create(), Tags))).toContain("type Void = proc () :void\ntype Alloc = proc () :void\n")
   })})
+
+
+//______________________________________
+// @section Functions: Pointer
+//____________________________
+describe("mvulkan.generator | functions pointer", () => {
+  it("must turn a function pointer type into a pointer to a procedure with the C calling convention", () => {
+    const ast       = atf_create()
+    const module    = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    const statement = atf_add_statement(ast, { type: { id: atf_add_type(ast, { procedure: { id: atf_add_procedure(ast, { name: atf_add_identifier(ast, module, "Spin"), impure: true }), mutable: false, optional: false } }) } })
+    functions_pointer(ast, module, statement)
+    atf_module(ast, module).body = statement
+    expect(tests_rendered(ast)).toBe("type Spin = ptr proc () {.callconv:c.} :void\n")
+  })
+
+  it("must turn every function pointer type of a module into a pointer, inside its namespaces too", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    const type   = (name :string) => atf_add_statement(ast, { type: { id: atf_add_type(ast, { procedure: { id: atf_add_procedure(ast, { name: atf_add_identifier(ast, module, name), impure: true }), mutable: false, optional: false } }) } })
+    atf_module(ast, module).body = atf_statement_chain(ast, functions_namespaces(ast, module, [{ path: [], id: type("Spin") }, { path: ["Fn"], id: type("Turn") }], 0))
+    functions_convert(ast)
+    expect(tests_rendered(ast)).toBe("type Spin = ptr proc () {.callconv:c.} :void\nnamespace Fn:\n  type Turn = ptr proc () {.callconv:c.} :void\n")
+  })
+
+  it("must turn every function pointer type of a chain into a pointer, starting at its first statement", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    const type   = (name :string) => atf_add_statement(ast, { type: { id: atf_add_type(ast, { procedure: { id: atf_add_procedure(ast, { name: atf_add_identifier(ast, module, name), impure: true }), mutable: false, optional: false } }) } })
+    const first  = atf_statement_chain(ast, [type("Spin"), type("Turn")])
+    functions_convert_chain(ast, module, first)
+    atf_module(ast, module).body = first
+    expect(tests_rendered(ast)).toBe("type Spin = ptr proc () {.callconv:c.} :void\ntype Turn = ptr proc () {.callconv:c.} :void\n")
+  })
+
+  it("must leave a type that is not a function pointer type as it is", () => {
+    const ast       = atf_create()
+    const module    = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    const statement = atf_add_statement(ast, { type: { id: atf_add_type(ast, { alias: { name: atf_add_identifier(ast, module, "Gizmo"), target: atf_add_expression_identifier(ast, module, "target") } }) } })
+    functions_pointer(ast, module, statement)
+    atf_module(ast, module).body = statement
+    expect(tests_rendered(ast)).toBe("type Gizmo = target\n")
+  })
+})
 
 
 //______________________________________

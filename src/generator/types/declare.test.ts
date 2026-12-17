@@ -13,7 +13,7 @@ import {
 import { declare_module, declare_names, declare_derived } from "./declare"
 import { functions_Spec } from "../functions"
 import { modules_Paths, modules_Declared } from "../modules"
-import { names_Types } from "../names"
+import { names_Types, names_Values } from "../names"
 import { tests_rendered } from "../tests"
 
 
@@ -109,6 +109,33 @@ describe("mvulkan.generator.types | declare", () => {
     const ast   = declare_module(spec_create(), ["VkGizmoInfo"], "application", Tags)
     const entry = declared(ast)[0]
     expect(entry?.pragmas === undefined ? null : atf_pragma_find(ast, 0, entry.pragmas, "extern")).not.toBeNull()
+  })
+
+  it("must keep the vendor tag of an enum value that gets the same name as another value of its enum", () => {
+    const spec   = atf_create()
+    const module = atf_add_module(spec, { path: "vulkan/enums.atf", source: "" })
+    const values = atf_statement_chain(spec, ["VK_GIZMO_KIND_SPIN", "VK_GIZMO_KIND_SPIN_EXT", "VK_GIZMO_KIND_TURN_EXT"].map((name) => atf_add_statement(spec, { variable: { id: atf_add_binding(spec, { name: atf_add_identifier(spec, module, name), field: true }) } })))
+    atf_module(spec, module).body = atf_add_statement(spec, { type: { id: atf_add_type(spec, { object: { name: atf_add_identifier(spec, module, "VkGizmoKind"), keyword: atf_add_identifier(spec, module, "enum"), fields: values } }) } })
+    expect(tests_rendered(declare_module(spec, ["VkGizmoKind"], "result", ["EXT"]))).toContain("= enum\n  spin,\n  spin_ext,\n  turn\n")
+  })
+
+  it("must keep the suffix of the enum values that still get the same name after their vendor tag", () => {
+    const spec   = atf_create()
+    const module = atf_add_module(spec, { path: "vulkan/enums.atf", source: "" })
+    const values = atf_statement_chain(spec, ["VK_GIZMO_KIND_SPIN_CREATE_INFO", "VK_GIZMO_KIND_SPIN_INFO", "VK_GIZMO_KIND_TURN_INFO"].map((name) => atf_add_statement(spec, { variable: { id: atf_add_binding(spec, { name: atf_add_identifier(spec, module, name), field: true }) } })))
+    atf_module(spec, module).body = atf_add_statement(spec, { type: { id: atf_add_type(spec, { object: { name: atf_add_identifier(spec, module, "VkGizmoKind"), keyword: atf_add_identifier(spec, module, "enum"), fields: values } }) } })
+    names_Values.VK_GIZMO_KIND_ = ["_CREATE_INFO", "_INFO"]
+    const code = tests_rendered(declare_module(spec, ["VkGizmoKind"], "result", ["EXT"]))
+    delete names_Values.VK_GIZMO_KIND_
+    expect(code).toContain("= enum\n  spin_create_info,\n  spin_info,\n  turn\n")
+  })
+
+  it("must keep the values of a declared handle as they are", () => {
+    const spec   = atf_create()
+    const module = atf_add_module(spec, { path: "vulkan/handles.atf", source: "" })
+    const values = atf_statement_chain(spec, ["Null", "_"].map((name) => atf_add_statement(spec, { variable: { id: atf_add_binding(spec, { name: atf_add_identifier(spec, module, name), field: true }) } })))
+    atf_module(spec, module).body = atf_add_statement(spec, { type: { id: atf_add_type(spec, { object: { name: atf_add_identifier(spec, module, "VkApplicationGizmo"), keyword: atf_add_identifier(spec, module, "enum"), fields: values } }) } })
+    expect(tests_rendered(declare_module(spec, [], "application", Tags, new Map(), ["VkApplicationGizmo"]))).toContain("= enum\n  Null,\n  _\n")
   })
 
   it("must list the spec types whose renamed path goes into the module, with the rest of their path", () => {

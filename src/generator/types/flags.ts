@@ -6,10 +6,11 @@ import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
 import {
   atf_module, atf_statement, atf_binding, atf_expression, atf_type, atf_pragma, atf_pragma_find, atf_source,
   atf_add_identifier, atf_add_binding, atf_add_statement, atf_add_type, atf_add_expression, atf_add_expression_identifier,
-  atf_add_expression_type, atf_add_expression_literal, atf_statement_chain,
+  atf_add_expression_type, atf_add_expression_literal, atf_statement_chain, atf_add_link, atf_add_type_primitive,
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import { names_Subject, names_enum_value } from "../names"
+import { declare_Backing } from "./declare"
 
 
 //______________________________________
@@ -68,10 +69,12 @@ export function flags_enum (ast :astTF, module :Id, entries :flags_Entry[]) :Id 
     value : atf_add_expression_literal(ast, module, flags_Integer, entry.bitpos),
     field : true,
   }) } }))
+  const link = atf_add_link(ast, { type: atf_add_type_primitive(ast, module, declare_Backing) })
   return atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: {
     name    : atf_add_identifier(ast, module, flags_Flag),
     keyword : atf_add_identifier(ast, module, "enum"),
     fields  : fields.length === 0 ? undefined : atf_statement_chain(ast, fields),
+    link    : { start: link, end: link },
   } }) } })
 }
 //__________________

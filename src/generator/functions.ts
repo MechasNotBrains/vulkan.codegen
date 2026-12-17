@@ -6,9 +6,10 @@ import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
 import {
   atf_create, atf_add_module, atf_add_identifier, atf_module, atf_statement, atf_type, atf_procedure, atf_source,
   atf_copy_statement, atf_statement_chain, atf_add_statement, atf_add_expression_namespace, atf_add_depth, atf_statement_depth_set,
+  atf_add_pragma, atf_add_type, atf_add_expression_type, atf_add_expression_identifier,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { modules_Paths } from "./modules"
+import { modules_Paths, modules_body } from "./modules"
 import { names_function } from "./names"
 
 
@@ -45,6 +46,42 @@ export function functions_module (spec :astTF, tags :string[], owners :Map<strin
   }
   if (pointers.length > 0) atf_module(result, module).body = atf_statement_chain(result, pointers)
   return result
+}
+
+
+//______________________________________
+// @section Functions: Pointer
+//____________________________
+export const functions_Callconv = { key: "callconv", value: "c" }
+//__________________
+export function functions_pointer (ast :astTF, module :Id, statement :Id) :void {
+  const entry = atf_statement(ast, statement)
+  if (!("type" in entry)) return
+  const type = atf_type(ast, entry.type.id)
+  if (!("procedure" in type)) return
+  const procedure = atf_procedure(ast, type.procedure.id)
+  const name      = procedure.name as Identifier | undefined
+  if (name === undefined) return
+  procedure.pragmas = atf_add_pragma(ast, {
+    key   : atf_add_expression_identifier(ast, module, functions_Callconv.key),
+    value : atf_add_expression_identifier(ast, module, functions_Callconv.value),
+    next  : procedure.pragmas,
+  })
+  const pointer = atf_add_type(ast, { ptr: { target: atf_add_expression_type(ast, entry.type.id), reference: false, mutable: false, optional: false } })
+  entry.type.id = atf_add_type(ast, { alias: { name, target: atf_add_expression_type(ast, pointer), mutable: false, optional: false } })
+}
+//__________________
+export function functions_convert_chain (ast :astTF, module :Id, first :Id | undefined) :void {
+  let current = first
+  while (current !== undefined) {
+    functions_pointer(ast, module, current)
+    functions_convert_chain(ast, module, modules_body(ast, current))
+    current = (Object.values(atf_statement(ast, current))[0] as { next ?:Id }).next
+  }
+}
+//__________________
+export function functions_convert (ast :astTF) :void {
+  functions_convert_chain(ast, 0, atf_module(ast, 0).body)
 }
 
 

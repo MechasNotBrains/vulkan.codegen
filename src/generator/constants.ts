@@ -4,7 +4,7 @@
 // @deps astTF
 import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
 import {
-  atf_create, atf_add_module, atf_add_identifier, atf_module, atf_statement, atf_binding, atf_source,
+  atf_create, atf_add_module, atf_add_identifier, atf_module, atf_statement, atf_binding, atf_source, atf_expression, atf_type,
   atf_copy_statement, atf_statement_chain,
 } from "@heysokam/astTF/helpers"
 // @deps generator
@@ -46,10 +46,27 @@ export function constants_names (spec :astTF) :Set<string> {
 //______________________________________
 // @section Constants: Declare
 //____________________________
+export function constants_alias (spec :astTF, module :Id, statement :Id) :string | null {
+  const entry = atf_statement(spec, statement)
+  if (!("variable" in entry)) return null
+  const value = atf_binding(spec, entry.variable.id).value
+  if (value === undefined) return null
+  const expression = atf_expression(spec, value)
+  if ("identifier" in expression) return atf_source(spec, module, (expression.identifier.name as Identifier).location as Location)
+  if (!("type" in expression)) return null
+  const type = atf_type(spec, expression.type.id)
+  return "primitive" in type ? atf_source(spec, module, type.primitive.name.location as Location) : null
+}
+//__________________
 export function constants_declare (spec :astTF, tags :string[], modules :Partial<Record<keyof typeof modules_Paths, astTF>>) :Partial<Record<keyof typeof modules_Paths, astTF>> {
   const added = new Map<keyof typeof modules_Paths, Id[]>()
   constants_each(spec, (name, statement, source) => {
     const constant = names_constant(name, tags)
+    const alias    = constants_alias(spec, source, statement)
+    if (alias !== null) {
+      const target = names_constant(alias, tags)
+      if (target.module === constant.module && target.name === constant.name) return
+    }
     let target = modules[constant.module]
     if (target === undefined) {
       target = atf_create()

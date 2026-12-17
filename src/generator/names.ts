@@ -89,15 +89,25 @@ export function names_upper (name :string) :string {
   return names_Enum_Prefix + name.replace(/^Vk/, "").split(/(?<=[a-z0-9])(?=[A-Z])/).join("_").toUpperCase()
 }
 //__________________
-export function names_enum_value (name :string, type :string, tags :string[]) :string {
-  const base   = type.endsWith(names_Bits.type) ? type.slice(0, type.length - names_Bits.type.length) : type
-  const own    = names_upper(base) + "_"
-  const prefix = name.startsWith(own) ? own : names_Enum_Prefix
-  let result = name.slice(prefix.length)
+export function names_enum_prefix (name :string, type :string, tags :string[]) :string {
+  const tag   = names_vendor(type, tags)
+  const plain = tag === null ? type : type.slice(0, type.length - tag.length)
+  const base  = plain.endsWith(names_Bits.type) ? plain.slice(0, plain.length - names_Bits.type.length) : plain
+  const own   = names_upper(base) + "_"
+  return name.startsWith(own) ? own : names_Enum_Prefix
+}
+//__________________
+export function names_enum_suffixed (name :string, type :string, tags :string[]) :string {
+  let result = name.slice(names_enum_prefix(name, type, tags).length)
   const vendor = names_vendor(result, tags)
   if (vendor !== null) result = result.slice(0, result.length - vendor.length - 1)
   if (result.endsWith(names_Bits.value)) result = result.slice(0, result.length - names_Bits.value.length)
-  const suffix = (names_Values[prefix] ?? []).find((entry) => result.endsWith(entry))
+  return result
+}
+//__________________
+export function names_enum_value (name :string, type :string, tags :string[]) :string {
+  let result = names_enum_suffixed(name, type, tags)
+  const suffix = (names_Values[names_enum_prefix(name, type, tags)] ?? []).find((entry) => result.endsWith(entry))
   if (suffix !== undefined) result = result.slice(0, result.length - suffix.length)
   return result.toLowerCase()
 }
@@ -146,6 +156,10 @@ export function names_binding_rename (name :string) :string {
 }
 //__________________
 export type names_Constant = { module :keyof typeof modules_Paths, name :string }
+export const names_Constants :Record<string, string>= {
+  VK_TRUE  : "True",
+  VK_FALSE : "False",
+}
 export function names_constant (name :string, tags :string[]) :names_Constant {
   let rest = name.startsWith(names_Enum_Prefix) ? name.slice(names_Enum_Prefix.length) : name
   const vendor = names_vendor(rest, tags)
@@ -155,7 +169,7 @@ export function names_constant (name :string, tags :string[]) :names_Constant {
   const module = owner === undefined ? modules_Base : modules_Owners[owner] ?? owner as keyof typeof modules_Paths
   const kept   = words.filter((word) => word !== owner || !module.startsWith(word))
   const result = [...kept.filter((word) => !names_Trailing.includes(word)), ...kept.filter((word) => names_Trailing.includes(word))]
-  return { module, name: result.join("_") }
+  return { module, name: names_Constants[name] ?? result.join("_") }
 }
 //__________________
 export function names_remap (words :string[]) :string[] {

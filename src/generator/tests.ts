@@ -31,7 +31,7 @@ export function tests_folders_remove () :void {
 //______________________________________
 // @section Tests: Render
 //____________________________
-export const tests_Root = join(import.meta.dir, "..", "..", "..")
+export const tests_Root = join(import.meta.dir, "..", "..")
 //__________________
 export function tests_rendered (ast :astTF) :string | null {
   const folder = mkdtempSync(join(tmpdir(), tests_Prefix))

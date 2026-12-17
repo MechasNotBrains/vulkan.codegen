@@ -4,13 +4,18 @@
 // @deps std
 import { join } from "node:path"
 // @deps generator
-import { generator_run, generator_Output } from "./generator/run"
+import { generator_run, generator_error, generator_Output } from "./generator/run"
 
 
 //______________________________________
 // @section Generator: Entry Point
 //____________________________
 if (import.meta.main) {
-  process.exit(generator_run(process.cwd(), join(process.cwd(), generator_Output), process.env))
+  const outdir = process.argv[2]
+  if (outdir === undefined) {
+    generator_error("missing the folder to write the generated modules into")
+    process.exit(1)
+  }
+  process.exit(generator_run(process.cwd(), join(process.cwd(), generator_Output), outdir, process.env))
 }
 

@@ -10,7 +10,7 @@ import {
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import { modules_Paths, modules_Declared } from "../modules"
-import { names_Types, names_Type, names_type, names_enum_value, names_Enum } from "../names"
+import { names_Types, names_Type, names_type, names_enum_value, names_enum_suffixed, names_Enum, names_vendor } from "../names"
 import { object_Extern } from "../object/create"
 import { functions_namespaces, functions_declarations } from "../functions"
 
@@ -32,6 +32,7 @@ export function declare_names (key :keyof typeof modules_Paths) :string[] {
 }
 //__________________
 export function declare_values (ast :astTF, module :Id, first :Id | undefined, type :string, tags :string[]) :void {
+  const values :{ binding :Id, source :string, renamed :string }[]= []
   let current = first
   while (current !== undefined) {
     const statement = atf_statement(ast, current)
@@ -39,11 +40,24 @@ export function declare_values (ast :astTF, module :Id, first :Id | undefined, t
     if (!("variable" in statement)) continue
     const binding = atf_binding(ast, statement.variable.id)
     if (binding.name === undefined) continue
-    binding.name = atf_add_identifier(ast, module, names_enum_value(atf_source(ast, module, (binding.name as Identifier).location as Location), type, tags))
+    const source = atf_source(ast, module, (binding.name as Identifier).location as Location)
+    values.push({ binding: statement.variable.id, source, renamed: names_enum_value(source, type, tags) })
   }
+  const tagged = values.map((value) => {
+    const collides = values.some((other) => other !== value && other.renamed === value.renamed)
+    const vendor   = names_vendor(value.source, tags)
+    return collides && vendor !== null ? "_" + vendor.toLowerCase() : ""
+  })
+  const names = values.map((value, index) => value.renamed + (tagged[index] ?? ""))
+  values.forEach((value, index) => {
+    const name     = names[index] ?? value.renamed
+    const collides = names.some((other, position) => position !== index && other === name)
+    const kept     = names_enum_suffixed(value.source, type, tags).toLowerCase() + (tagged[index] ?? "")
+    atf_binding(ast, value.binding).name = atf_add_identifier(ast, module, collides ? kept : name)
+  })
 }
 //__________________
-export function declare_type (spec :astTF, name :string, tags :string[], result :astTF, module :Id) :Id | null {
+export function declare_type (spec :astTF, name :string, tags :string[], result :astTF, module :Id, handles :string[] = []) :Id | null {
   for (let source = 0; source < spec.data.modules.length; source++) {
     let current = atf_module(spec, source).body
     while (current !== undefined) {
@@ -59,7 +73,7 @@ export function declare_type (spec :astTF, name :string, tags :string[], result 
       if (!("object" in entry)) return copied
       const keyword = entry.object.keyword === undefined ? "" : atf_source(result, module, (entry.object.keyword as Identifier).location as Location)
       if (keyword === names_Enum) {
-        declare_values(result, module, entry.object.fields, name, tags)
+        if (!handles.includes(name)) declare_values(result, module, entry.object.fields, name, tags)
         if (entry.object.link !== undefined) return copied
         const link = atf_add_link(result, { type: atf_add_type_primitive(result, module, declare_Backing) })
         entry.object.link = { start: link, end: link }
@@ -99,12 +113,12 @@ export function declare_derived (spec :astTF, key :keyof typeof modules_Paths, t
   return result
 }
 //__________________
-export function declare_module (spec :astTF, names :string[], key :keyof typeof modules_Paths, tags :string[], owners :Map<string, string[]> = new Map()) :astTF {
+export function declare_module (spec :astTF, names :string[], key :keyof typeof modules_Paths, tags :string[], owners :Map<string, string[]> = new Map(), handles :string[] = []) :astTF {
   const result  = atf_create()
   const module  = atf_add_module(result, { path: modules_Paths[key], source: "" })
   const entries = [...names.map((name) => ({ name, path: [] as string[] })), ...declare_derived(spec, key, tags)]
   const types   = entries.flatMap((entry) => {
-    const id = declare_type(spec, entry.name, tags, result, module)
+    const id = declare_type(spec, entry.name, tags, result, module, handles)
     return id === null ? [] : [{ path: entry.path, id }]
   })
   const statements = functions_namespaces(result, module, [...types, ...functions_declarations(spec, tags, owners, key, result, module)], 0)
