@@ -1,0 +1,200 @@
+//:___________________________________________________________________________
+//  vulkan.codegen  |  Copyright (C) Ivan Mar (sOkam!)  |  GPL-3.0-or-later  :
+//:___________________________________________________________________________
+// @deps astTF
+import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
+import {
+  atf_create, atf_add_module, atf_add_identifier, atf_add_alias, atf_add_statement, atf_add_expression_affix_dot,
+  atf_add_expression_namespace, atf_add_pragma_key, atf_pragma, atf_add_depth, atf_statement_depth_set,
+  atf_statement_chain, atf_copy_statement, atf_source, atf_statement, atf_type, atf_procedure, atf_module,
+} from "@heysokam/astTF/helpers"
+// @deps generator
+import { names_path, names_Members, names_Subject, names_Function } from "../names"
+import { header_label, module_sections, module_Sections, type module_Group } from "./header"
+import { flags_create, flags_Flags } from "../types/flags"
+
+
+//______________________________________
+// @section Object: Configuration
+//____________________________
+export type object_Config = {
+  path   :string
+  handle :string
+  type   :string
+  object :string[]
+}
+//__________________
+export const object_Namespace = "C"
+export const object_Extern    = "extern"
+export const object_Pragmas   = [object_Extern, "nullable", "many"]
+//__________________
+export const object_Sections  = { commands: "C Functions", aliases: "Aliases" }
+export const object_Subtypes  = "Subtypes"
+export const object_Process   = "Process"
+export const object_Categories :Record<string, string>= {
+  create    : "Create/Destroy",
+  destroy   : "Create/Destroy",
+  get       : "Access Helpers",
+  enumerate : "Access Helpers",
+}
+//__________________
+export function object_category (member :string[]) :string {
+  return object_Categories[member[member.length - 1] ?? ""] ?? object_Process
+}
+
+
+//______________________________________
+// @section Object: Helpers
+//____________________________
+export function object_next (ast :astTF, id :Id) :Id | undefined {
+  return (Object.values(atf_statement(ast, id))[0] as { next ?:Id } | undefined)?.next
+}
+//__________________
+export function object_name (ast :astTF, module :Id, identifier :unknown) :string {
+  return atf_source(ast, module, (identifier as Identifier).location as Location)
+}
+//__________________
+export function object_member (config :object_Config, path :{ object :string[], verb :string[] }) :string[] | null {
+  if (path.verb.length === 0) return null
+  if (path.object.length < config.object.length) return null
+  if (!config.object.every((word, index) => word === path.object[index])) return null
+  return [...path.object.slice(config.object.length), ...path.verb]
+}
+//__________________
+export function object_pointer (spec :astTF, module :Id, type :Id, tags :string[], config :object_Config) :{ name :string, command :string } | null {
+  const entry = atf_type(spec, type)
+  if (!("procedure" in entry)) return null
+  const name = object_name(spec, module, atf_procedure(spec, entry.procedure.id).name)
+  if (!name.startsWith(names_Function.prefix)) return null
+  const command = names_Subject + name.slice(names_Function.prefix.length)
+  const member  = object_member(config, names_path(command, tags))
+  if (member === null) return null
+  return { name: member.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(""), command }
+}
+//__________________
+export type object_Alias = { name :string[], target :string[] }
+export function object_aliases (ast :astTF, module :Id, members :object_Alias[], indent :number, nested :boolean = false) :Id[] {
+  const result :Id[]= []
+  const groups = new Map<string, object_Alias[]>()
+  for (const member of members) {
+    const first = member.name[0] ?? ""
+    if (member.name.length === 1) {
+      result.push(atf_add_statement(ast, { alias: { id: atf_add_alias(ast, {
+        name   : atf_add_identifier(ast, module, first),
+        target : atf_add_expression_affix_dot(ast, module, member.target),
+      })}}))
+      continue
+    }
+    const group = groups.get(first) ?? []
+    group.push({ name: member.name.slice(1), target: member.target })
+    groups.set(first, group)
+  }
+  for (const [name, group] of groups) {
+    const namespace = atf_add_expression_namespace(ast, module, name, atf_statement_chain(ast, object_aliases(ast, module, group, indent + 1, true)))
+    result.push(atf_add_statement(ast, { expression: { id: namespace } }))
+  }
+  if (!nested) return result
+  const depth = atf_add_depth(ast, { line: 0, column: 0, indent: indent - 1, scope: Number.MAX_SAFE_INTEGER })
+  for (const id of result) atf_statement_depth_set(ast, id, depth)
+  return result
+}
+//__________________
+export function object_type (config :object_Config, name :string) :string | null {
+  if (!name.startsWith(config.handle) || name === config.handle) return null
+  return names_Members[name.slice(config.handle.length)] ?? null
+}
+
+
+//______________________________________
+// @section Object: Create
+//____________________________
+export function object_create (spec :astTF, tags :string[], config :object_Config) :astTF {
+  const result     = atf_create()
+  const module     = atf_add_module(result, { path: config.path, source: "" })
+  const groups     :module_Group[]= []
+  const commands   :Id[]= []
+  const types      :Id[]= []
+  const pointers   :{ id :Id, command :string }[]= []
+  const members    :{ name :string[], target :string }[]= []
+  let   handle     :Id | null = null
+  for (let source = 0; source < spec.data.modules.length; source++) {
+    let current = atf_module(spec, source).body
+    while (current !== undefined) {
+      const statement = atf_statement(spec, current)
+      if ("procedure" in statement) {
+        const name   = object_name(spec, source, atf_procedure(spec, (statement.procedure as { id :Id }).id).name)
+        const member = object_member(config, names_path(name, tags))
+        if (member !== null) {
+          const command   = atf_copy_statement(spec, source, result, module, current)
+          const procedure = atf_procedure(result, (atf_statement(result, command).procedure as { id :Id }).id)
+          const extern    = atf_add_pragma_key(result, module, object_Extern)
+          atf_pragma(result, extern).next = procedure.pragmas
+          procedure.pragmas = extern
+          commands.push(command)
+          members.push({ name: member, target: name })
+        }
+      }
+      if ("type" in statement) {
+        const pointer = object_pointer(spec, source, statement.type.id, tags, config)
+        if (pointer !== null) {
+          const copied = atf_copy_statement(spec, source, result, module, current)
+          const copy   = atf_type(result, (atf_statement(result, copied).type as { id :Id }).id)
+          if ("procedure" in copy) atf_procedure(result, copy.procedure.id).name = atf_add_identifier(result, module, pointer.name)
+          pointers.push({ id: copied, command: pointer.command })
+        }
+        const entry = Object.values(atf_type(spec, (statement.type as { id :Id }).id))[0] as { name ?:Identifier }
+        const name  = entry.name === undefined ? "" : object_name(spec, source, entry.name)
+        const type  = object_type(config, name)
+        if (name === config.handle) handle = atf_copy_statement(spec, source, result, module, current)
+        else if (type === flags_Flags) types.push(...flags_create(spec, source, (statement.type as { id :Id }).id, tags, result, module))
+        else if (type !== null) {
+          const copied = atf_copy_statement(spec, source, result, module, current)
+          const entry   = atf_type(result, (atf_statement(result, copied).type as { id :Id }).id)
+          const variant = Object.values(entry)[0] as { name ?:Identifier, pragmas ?:Id }
+          variant.name  = atf_add_identifier(result, module, type)
+          if ("object" in entry) {
+            const extern = atf_add_pragma_key(result, module, object_Extern)
+            atf_pragma(result, extern).next = variant.pragmas
+            variant.pragmas = extern
+          }
+          types.push(copied)
+        }
+      }
+      current = object_next(spec, current)
+    }
+  }
+  const declared = pointers.filter((pointer) => members.some((member) => member.target === pointer.command)).map((pointer) => pointer.id)
+  if (handle !== null) {
+    const object = atf_type(result, (atf_statement(result, handle).type as { id :Id }).id).object as { name :Identifier, fields ?:Id }
+    object.name  = atf_add_identifier(result, module, config.type)
+    const subtypes = types.map((id) => {
+      const subtype = object_name(result, module, (Object.values(atf_type(result, (atf_statement(result, id).type as { id :Id }).id))[0] as { name :Identifier }).name)
+      return { name: [subtype], target: [names_Subject, ...config.object, subtype] }
+    })
+    if (declared.length > 0) subtypes.push({ name: [names_Function.namespace], target: [names_Subject, ...config.object, names_Function.namespace] })
+    const fields :Id[]= subtypes.length === 0 ? [] : [header_label(result, module, object_Subtypes), ...object_aliases(result, module, subtypes, 1)]
+    for (const category of new Set([...Object.values(object_Categories), object_Process])) {
+      const group = members.filter((member) => object_category(member.name) === category)
+      if (group.length === 0) continue
+      fields.push(header_label(result, module, category))
+      fields.push(...object_aliases(result, module, group.map((member) => ({ name: member.name, target: [object_Namespace, member.target] })), 1))
+    }
+    const added = atf_statement_chain(result, fields)
+    let last = object.fields
+    while (last !== undefined && object_next(result, last) !== undefined) last = object_next(result, last)
+    if (last === undefined) object.fields = added
+    else (Object.values(atf_statement(result, last))[0] as { next ?:Id }).next = added
+    groups.push(
+      { name: module_Sections.types, statements: [handle] },
+      { name: object_Subtypes, statements: types },
+      { name: names_Function.namespace, statements: declared.length === 0 ? [] : [atf_add_statement(result, { expression: { id: atf_add_expression_namespace(result, module, names_Function.namespace, atf_statement_chain(result, declared)) } })] },
+      { name: object_Sections.aliases, statements: object_aliases(result, module, members.map((member) => ({ name: member.name, target: [config.type, ...member.name] })), 0) },
+    )
+  }
+  if (commands.length > 0) groups.unshift({ name: object_Sections.commands, statements: [
+    atf_add_statement(result, { expression: { id: atf_add_expression_namespace(result, module, object_Namespace, atf_statement_chain(result, commands)) } }),
+  ] })
+  module_sections(result, module, groups)
+  return result
+}
+

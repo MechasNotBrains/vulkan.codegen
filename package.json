@@ -1,0 +1,5 @@
+{
+  "scripts": {
+    "generate": "bun ./src/generator.ts"
+  }
+}
