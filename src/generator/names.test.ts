@@ -8,12 +8,12 @@ import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
 import {
   atf_create, atf_add_module, atf_add_identifier, atf_add_type, atf_add_expression_type,
   atf_add_binding, atf_add_statement, atf_statement_chain, atf_module, atf_expression, atf_type, atf_source,
-  atf_add_expression_identifier, atf_add_procedure,
+  atf_add_expression_identifier, atf_add_procedure, atf_add_expression_type_primitive, atf_binding,
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import {
-  names_path, names_rename, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
-  names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values,
+  names_path, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
+  names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values,
 } from "./names"
 import { modules_Owners } from "./modules"
 
@@ -376,6 +376,33 @@ describe("mvulkan.generator.names | binding", () => {
 
   it("must move a qualifier of the object of a binding after the object", () => {
     expect(names_binding_rename("EnabledLayerNames")).toBe("layer_names_enabled")
+  })
+
+  it("must find that a binding holds a function pointer from its type", () => {
+    const ast     = atf_create()
+    const module  = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    const pointer = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "pfnGizmo"), dataType: atf_add_expression_type_primitive(ast, module, "PFN_vkGizmoFunction"), field: true })
+    const value   = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "gizmo"), dataType: atf_add_expression_type_primitive(ast, module, "uint32_t"), field: true })
+    expect(names_pointer(ast, module, pointer)).toBe(true)
+    expect(names_pointer(ast, module, value)).toBe(false)
+  })
+
+  it("must rename a field that holds a function pointer with the functions table", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    const field  = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "pfnInternalGizmo"), dataType: atf_add_expression_type_primitive(ast, module, "PFN_vkGizmoFunction"), field: true })
+    atf_module(ast, module).body = atf_add_statement(ast, { variable: { id: field } })
+    names_Functions.gizmo = "spin"
+    names_rename(ast, [], [])
+    delete names_Functions.gizmo
+    expect(atf_source(ast, module, (atf_binding(ast, field).name as Identifier).location as Location)).toBe("internal_spin")
+  })
+
+  it("must rename the words of a function pointer binding with the functions table", () => {
+    names_Functions.gizmo = "spin"
+    expect(names_binding_rename("InternalGizmo", true)).toBe("internal_spin")
+    expect(names_binding_rename("InternalGizmo")).toBe("internal_gizmo")
+    delete names_Functions.gizmo
   })
 })
 

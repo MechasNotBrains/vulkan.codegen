@@ -150,8 +150,18 @@ export function names_prefix_remove (name :string) :string {
   return name.replace(names_Prefix, "")
 }
 //__________________
-export function names_binding_rename (name :string) :string {
-  const words = names_remap(names_words(name))
+export function names_pointer (ast :astTF, module :Id, binding :Id) :boolean {
+  const dataType = atf_binding(ast, binding).dataType
+  if (dataType === undefined) return false
+  const expression = atf_expression(ast, dataType)
+  if (!("type" in expression)) return false
+  const type = atf_type(ast, expression.type.id)
+  if (!("primitive" in type)) return false
+  return atf_source(ast, module, type.primitive.name.location as Location).startsWith(names_Function.prefix)
+}
+//__________________
+export function names_binding_rename (name :string, pointer :boolean = false) :string {
+  const words = names_remap(names_words(name).map((word) => pointer ? names_Functions[word] ?? word : word))
   return [...words.filter((word) => !names_Trailing.includes(word)), ...words.filter((word) => names_Trailing.includes(word))].join("_")
 }
 //__________________
@@ -316,7 +326,7 @@ export function names_rename (ast :astTF, handles :string[], tags :string[], own
       const binding = atf_binding(ast, id)
       if (binding.field !== true || binding.name === undefined || values.has(id)) return
       const source = atf_source(ast, module, binding.name.location as Location)
-      binding.name = atf_add_identifier(ast, module, names_Fields[source] ?? names_binding_rename(names_prefix_remove(source)))
+      binding.name = atf_add_identifier(ast, module, names_Fields[source] ?? names_binding_rename(names_prefix_remove(source), names_pointer(ast, module, id)))
     }, expression: (id) => {
       const expression = atf_expression(ast, id)
       if ("identifier" in expression) {
