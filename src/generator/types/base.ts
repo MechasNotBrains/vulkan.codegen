@@ -5,7 +5,7 @@
 import type { astTF, Id, Identifier } from "@heysokam/astTF"
 import {
   atf_source, atf_type, atf_expression, atf_add_name, atf_walk,
-  atf_add_type_primitive, atf_add_expression_type, atf_add_pragma_key,
+  atf_add_type_primitive, atf_add_expression_type, atf_add_pragma_key, atf_add_pragma, atf_pragma, atf_add_expression_identifier, atf_add_expression_literal,
   atf_create, atf_add_module, atf_module, atf_add_statement, atf_add_identifier, atf_add_binding, atf_add_type,
   atf_add_expression, atf_add_expression_identifier, atf_expression_chain, atf_expression_type, atf_type_name,
   atf_statement_chain,
@@ -42,6 +42,7 @@ export const types_Strings :Record<string, boolean>= {
 }
 export const types_Char = "u8"
 export const types_Many = "many"
+export const types_Sentinel = { key: "sentinel", value: "0" }
 
 
 //______________________________________
@@ -55,10 +56,13 @@ export function types_string (ast :astTF, module :Id, id :Id) :void {
   const char = atf_add_type_primitive(ast, module, types_Char)
   const data = atf_type(ast, char)
   if ("primitive" in data) data.primitive.mutable = mutable
+  const many     = atf_add_pragma_key(ast, module, types_Many)
+  const sentinel = atf_add_pragma(ast, { key: atf_add_expression_identifier(ast, module, types_Sentinel.key), value: atf_add_expression_literal(ast, module, 0, types_Sentinel.value) })
+  atf_pragma(ast, many).next = sentinel
   ast.data.types[id] = { ptr: {
     target   : atf_add_expression_type(ast, char),
     optional : entry.primitive.optional,
-    pragmas  : atf_add_pragma_key(ast, module, types_Many),
+    pragmas  : many,
   }}
 }
 //__________________

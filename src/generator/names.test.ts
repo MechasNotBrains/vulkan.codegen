@@ -14,8 +14,9 @@ import {
 // @deps generator
 import {
   names_path, names_type, names_handles, names_commands, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
-  names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_define, names_Arguments, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values, names_Phrases, names_Types, names_Namespaces,
+  names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_define, names_Arguments, names_enum_values, names_structures, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values, names_Phrases, names_Types, names_Namespaces,
 } from "./names"
+import { tests_rendered } from "./tests"
 import { modules_Owners } from "./modules"
 
 
@@ -100,14 +101,29 @@ describe("mvulkan.generator.names | rename", () => {
     expect(bindings.map((binding) => renamed(ast, binding))).toEqual(["vk.ThingStuffKind", "vk.ThingStuffData", "vk.Widget32"])
   })
 
-  it("must rename structure type values to enum values", () => {
+  it("must rename every use of a FlagBits type to its Flags set", () => {
+    const { ast, bindings } = ast_create(["VkThingSpinFlagBits", "VkThingSpinFlagBitsEXT"])
+    names_rename(ast, Handles, Tags)
+    expect(bindings.map((binding) => renamed(ast, binding))).toEqual(["vk.ThingSpinFlags", "vk.ThingSpinFlags"])
+  })
+
+  it("must keep a renamed type optional", () => {
+    const { ast, bindings } = ast_create(["VkThingStuffKind"])
+    const expression = atf_expression(ast, ast.data.bindings[bindings[0] ?? 0]?.dataType as Id) as { type :{ id :Id } }
+    ;(atf_type(ast, expression.type.id) as { primitive :{ optional ?:boolean } }).primitive.optional = true
+    names_rename(ast, Handles, Tags)
+    expect(tests_rendered(ast)).toContain(":?vk.ThingStuffKind")
+  })
+
+  it("must rename structure type values with the names of the structure type enum", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "test.atf", source: "" })
-    const values = ["VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO", "VK_STRUCTURE_TYPE_APPLICATION_INFO"].map((name) =>
+    const values = ["VK_STRUCTURE_TYPE_GIZMO_CREATE_INFO_EXT", "VK_STRUCTURE_TYPE_APPLICATION_INFO"].map((name) =>
       atf_add_binding(ast, { name: atf_add_identifier(ast, module, "type"), value: atf_add_expression_identifier(ast, module, name), field: true }))
     atf_module(ast, module).body = atf_statement_chain(ast, values.map((id) => atf_add_statement(ast, { variable: { id } })))
-    names_rename(ast, Handles, Tags)
-    expect(values.map((id) => literal(ast, ast.data.bindings[id]?.value as Id))).toEqual([".instance", ".application"])
+    const structures = new Map([["VK_STRUCTURE_TYPE_GIZMO_CREATE_INFO_EXT", "gizmo"], ["VK_STRUCTURE_TYPE_APPLICATION_INFO", "application"]])
+    names_rename(ast, Handles, Tags, new Map(), new Set(), new Set(), structures)
+    expect(values.map((id) => literal(ast, ast.data.bindings[id]?.value as Id))).toEqual([".gizmo", ".application"])
   })
 
   it("must rename the structure type and next chain fields", () => {
@@ -313,6 +329,39 @@ describe("mvulkan.generator.names | enum value", () => {
     names_Values.VK_GIZMO_KIND_ = ["_FAST"]
     expect(names_enum_value("VK_GIZMO_KIND_SPIN_FAST", "VkGizmoKind", Tags)).toBe("spin")
     delete names_Values.VK_GIZMO_KIND_
+  })
+})
+
+
+describe("mvulkan.generator.names | enum values", () => {
+  it("must name every value of an enum, without its prefix, vendor tag and table suffix", () => {
+    const names = names_enum_values(["VK_STRUCTURE_TYPE_GIZMO_CREATE_INFO_EXT", "VK_STRUCTURE_TYPE_WIDGET_INFO"], "VkStructureType", ["EXT"])
+    expect([...names.values()]).toEqual(["gizmo", "widget"])
+  })
+
+  it("must keep the vendor tag of values that get the same name", () => {
+    const names = names_enum_values(["VK_STRUCTURE_TYPE_GIZMO_CREATE_INFO", "VK_STRUCTURE_TYPE_GIZMO_CREATE_INFO_EXT"], "VkStructureType", ["EXT"])
+    expect([...names.values()]).toEqual(["gizmo", "gizmo_ext"])
+  })
+
+  it("must keep the suffix of values that still get the same name", () => {
+    const names = names_enum_values(["VK_STRUCTURE_TYPE_GIZMO_CREATE_INFO", "VK_STRUCTURE_TYPE_GIZMO_INFO"], "VkStructureType", ["EXT"])
+    expect([...names.values()]).toEqual(["gizmo_create_info", "gizmo_info"])
+  })
+})
+
+
+describe("mvulkan.generator.names | structures", () => {
+  it("must name every value of the structure type enum of the spec", () => {
+    const spec   = atf_create()
+    const module = atf_add_module(spec, { path: "vulkan/enums.atf", source: "" })
+    const values = atf_statement_chain(spec, ["VK_STRUCTURE_TYPE_GIZMO_CREATE_INFO_EXT", "VK_STRUCTURE_TYPE_WIDGET_INFO"].map((name) => atf_add_statement(spec, { variable: { id: atf_add_binding(spec, { name: atf_add_identifier(spec, module, name), field: true }) } })))
+    atf_module(spec, module).body = atf_add_statement(spec, { type: { id: atf_add_type(spec, { object: { name: atf_add_identifier(spec, module, "VkStructureType"), keyword: atf_add_identifier(spec, module, "enum"), fields: values } }) } })
+    expect([...names_structures(spec, ["EXT"]).entries()]).toEqual([["VK_STRUCTURE_TYPE_GIZMO_CREATE_INFO_EXT", "gizmo"], ["VK_STRUCTURE_TYPE_WIDGET_INFO", "widget"]])
+  })
+
+  it("must give no names when the spec has no structure type enum", () => {
+    expect(names_structures(atf_create(), ["EXT"]).size).toBe(0)
   })
 })
 

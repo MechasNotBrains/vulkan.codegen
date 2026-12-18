@@ -12,7 +12,7 @@ import { extensions_add } from "./types/extensions"
 import { pointers_convert } from "./types/pointers"
 import { defaults_convert } from "./types/defaults"
 import { lengths_convert } from "./types/lengths"
-import { names_rename, names_owners, names_commands } from "./names"
+import { names_rename, names_owners, names_commands, names_structures } from "./names"
 import { object_create, object_Pragmas } from "./object/create"
 import { object_header, module_header, module_sections, module_groups, header_members_unresolved } from "./object/header"
 import { modules_registry, modules_members, modules_members_submodules, modules_Paths, modules_Submodules, modules_Separator, type modules_Key } from "./modules"
@@ -22,12 +22,12 @@ import { functions_module, functions_convert } from "./functions"
 import { constants_names, constants_declare } from "./constants"
 import { defines_names, defines_declare } from "./types/defines"
 import { templates_convert } from "./templates"
+import { nullable_convert } from "./types/nullable"
 import { python_find } from "./tools"
 import {
   vko_scripts_find,
   vko_run,
 } from "./VulkanObjectAST"
-import { send } from "node:process"
 
 
 //______________________________________
@@ -67,7 +67,11 @@ export function generator_tags (ast :astTF) :string[] {
 //____________________________
 export const runic_bin = [...dir_lib, "slate", "bin", "runic"]
 //__________________
-export function runic_run (root :string, input :string, output :string) :number {
+export function runic_run (
+    root   : string,
+    input  : string,
+    output : string,
+  ) :number {
   return Bun.spawnSync([join(root, ...runic_bin), input, output, "--lang:minim"], { stdout: "inherit", stderr: "inherit" }).exitCode
 }
 
@@ -95,19 +99,21 @@ export function generator_run (
   if (converted !== 0) return converted
   const ast = JSON.parse(readFileSync(output, "utf8")) as astTF
   const handles = handles_convert(ast)
+  nullable_convert(ast)
   types_convert(ast)
   defaults_convert(ast)
-  const tags   = generator_tags(ast)
-  const owners    = new Map([...names_commands(ast, handles, tags), ...names_owners(ast, handles, tags)])
-  const constants = constants_names(ast)
-  const defines   = defines_names(ast)
-  const object    = object_create(ast, tags, instance_Config)
-  generator_module_convert(object, handles, tags, owners, constants, defines)
-  const functions = functions_module(ast, tags, owners)
-  generator_module_convert(functions, handles, tags, owners, constants, defines)
+  const tags       = generator_tags(ast)
+  const owners     = new Map([...names_commands(ast, handles, tags), ...names_owners(ast, handles, tags)])
+  const constants  = constants_names(ast)
+  const defines    = defines_names(ast)
+  const structures = names_structures(ast, tags)
+  const object     = object_create(ast, tags, instance_Config)
+  generator_module_convert(object, handles, tags, owners, constants, defines, structures)
+  const functions  = functions_module(ast, tags, owners)
+  generator_module_convert(functions, handles, tags, owners, constants, defines, structures)
   const typesAst   = types_module(ast, tags)
   atf_pragma_filter(typesAst, object_Pragmas)
-  const declared = generator_declare(ast, generator_Declared, tags, owners, handles, constants, defines)
+  const declared   = generator_declare(ast, generator_Declared, tags, owners, handles, constants, defines, structures)
   for (const module of [typesAst, functions, ...Object.values(declared)]) module_sections(module, 0, module_groups(module, 0))
   const generated  = { types: typesAst, instance: object, functions, ...declared }
   const registry   = modules_registry(generated)
@@ -129,13 +135,22 @@ export function generator_expand (keys :modules_Key[]) :modules_Key[] {
   return keys.flatMap((key) => [key, ...(modules_Submodules[key] ?? []).map((child) => key + modules_Separator + child)])
 }
 //__________________
-export function generator_declare (ast :astTF, keys :modules_Key[], tags :string[], owners :Map<string, string[]>, handles :string[], constants :Set<string>, defines :Set<string>) :Partial<Record<modules_Key, astTF>> {
+export function generator_declare (
+    ast        : astTF,
+    keys       : modules_Key[],
+    tags       : string[],
+    owners     : Map<string, string[]>,
+    handles    : string[],
+    constants  : Set<string>,
+    defines    : Set<string>,
+    structures : Map<string, string>,
+  ) :Partial<Record<modules_Key, astTF>> {
   const listed   = generator_expand(generator_Listed)
   const expanded = [...generator_expand(keys), ...listed]
   const modules  = Object.fromEntries(expanded.map((key) => [key, declare_module(ast, declare_names(key), key, tags, owners, handles, listed.includes(key))]))
   for (const key of listed) if (atf_module(modules[key] as astTF, 0).body === undefined) delete modules[key]
   const declared = defines_declare(ast, tags, constants_declare(ast, tags, modules))
-  for (const module of Object.values(declared)) if (module !== undefined) generator_module_convert(module, handles, tags, owners, constants, defines)
+  for (const module of Object.values(declared)) if (module !== undefined) generator_module_convert(module, handles, tags, owners, constants, defines, structures)
   for (const key of expanded) {
     const module = declared[key]
     if (module !== undefined && modules_Submodules[key] !== undefined) declare_submodules(module, key, declared)
@@ -145,17 +160,30 @@ export function generator_declare (ast :astTF, keys :modules_Key[], tags :string
   return declared
 }
 //__________________
-export function generator_module_convert (module :astTF, handles :string[], tags :string[], owners :Map<string, string[]>, constants :Set<string>, defines :Set<string>) :void {
+export function generator_module_convert (
+    module     : astTF,
+    handles    : string[],
+    tags       : string[],
+    owners     : Map<string, string[]>,
+    constants  : Set<string>,
+    defines    : Set<string>,
+    structures : Map<string, string>,
+  ) :void {
   types_strings(module)
   lengths_convert(module)
   pointers_convert(module)
   templates_convert(module)
-  names_rename(module, handles, tags, owners, constants, defines)
+  names_rename(module, handles, tags, owners, constants, defines, structures)
   atf_pragma_filter(module, object_Pragmas)
   functions_convert(module)
 }
 //__________________
-export function generator_module_write (root :string, output :string, outdir :string, ast :astTF) :number {
+export function generator_module_write (
+    root   : string,
+    output : string,
+    outdir : string,
+    ast    : astTF,
+  ) :number {
   const path = atf_module(ast, 0).path
   const atf  = join(dirname(output), path)
   const zm   = join(outdir, path.replace(/\.atf$/, ".zm"))

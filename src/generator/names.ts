@@ -80,18 +80,8 @@ export const names_Values :Record<string, string[]>= {
   VK_STRUCTURE_TYPE_ : ["_CREATE_INFO", "_INFO"],
 }
 //__________________
-export function names_value (name :string) :string | null {
-  for (const [prefix, suffixes] of Object.entries(names_Values)) {
-    if (!name.startsWith(prefix)) continue
-    const rest   = name.slice(prefix.length)
-    const suffix = suffixes.find((entry) => rest.endsWith(entry))
-    return (suffix === undefined ? rest : rest.slice(0, rest.length - suffix.length)).toLowerCase()
-  }
-  return null
-}
-//__________________
 export const names_Enum_Prefix = "VK_"
-export const names_Bits        = { type: "FlagBits", value: "_BIT" }
+export const names_Bits        = { type: "FlagBits", value: "_BIT", set: "Flags" }
 export function names_upper (name :string) :string {
   return names_Enum_Prefix + name.replace(/^Vk/, "").split(/(?<=[a-z0-9])(?=[A-Z])/).join("_").toUpperCase()
 }
@@ -117,6 +107,44 @@ export function names_enum_value (name :string, type :string, tags :string[]) :s
   const suffix = (names_Values[names_enum_prefix(name, type, tags)] ?? []).find((entry) => result.endsWith(entry))
   if (suffix !== undefined) result = result.slice(0, result.length - suffix.length)
   return result.toLowerCase()
+}
+//__________________
+export function names_enum_values (sources :string[], type :string, tags :string[]) :Map<string, string> {
+  const renamed = sources.map((source) => names_enum_value(source, type, tags))
+  const tagged  = sources.map((source, index) => {
+    const collides = renamed.some((other, position) => position !== index && other === renamed[index])
+    const vendor   = names_vendor(source, tags)
+    return collides && vendor !== null ? "_" + vendor.toLowerCase() : ""
+  })
+  const names  = renamed.map((name, index) => name + (tagged[index] ?? ""))
+  const result = new Map<string, string>()
+  sources.forEach((source, index) => {
+    const name     = names[index] ?? ""
+    const collides = names.some((other, position) => position !== index && other === name)
+    result.set(source, collides ? names_enum_suffixed(source, type, tags).toLowerCase() + (tagged[index] ?? "") : name)
+  })
+  return result
+}
+//__________________
+export const names_Structure = "VkStructureType"
+export function names_structures (spec :astTF, tags :string[]) :Map<string, string> {
+  let result :Map<string, string> | null = null
+  for (let module = 0; module < spec.data.modules.length && result === null; module++) {
+    atf_walk(spec, module, { type: (id) => {
+      const entry = atf_type(spec, id)
+      if (!("object" in entry) || entry.object.name === undefined) return
+      if (atf_source(spec, module, (entry.object.name as Identifier).location as Location) !== names_Structure) return
+      const sources :string[]= []
+      for (let current = entry.object.fields as Id | undefined; current !== undefined; current = atf_statement_next(spec, current)) {
+        const statement = atf_statement(spec, current)
+        if (!("variable" in statement)) continue
+        const name = atf_binding(spec, statement.variable.id).name
+        if (name !== undefined) sources.push(atf_source(spec, module, name.location as Location))
+      }
+      result = names_enum_values(sources, names_Structure, tags)
+    }})
+  }
+  return result ?? new Map()
 }
 //__________________
 export const names_Types :Record<string, string[]>= {
@@ -162,7 +190,11 @@ export function names_prefix_remove (name :string) :string {
   return name.replace(names_Prefix, "")
 }
 //__________________
-export function names_pointer (ast :astTF, module :Id, binding :Id) :boolean {
+export function names_pointer (
+    ast     : astTF,
+    module  : Id,
+    binding : Id,
+  ) :boolean {
   const dataType = atf_binding(ast, binding).dataType
   if (dataType === undefined) return false
   const expression = atf_expression(ast, dataType)
@@ -182,7 +214,10 @@ export const names_Constants :Record<string, string>= {
   VK_TRUE  : "True",
   VK_FALSE : "False",
 }
-export function names_constant (name :string, tags :string[]) :names_Constant {
+export function names_constant (
+    name : string,
+    tags : string[],
+  ) :names_Constant {
   let rest = name.startsWith(names_Enum_Prefix) ? name.slice(names_Enum_Prefix.length) : name
   const vendor = names_vendor(rest, tags)
   if (vendor !== null) rest = rest.slice(0, rest.length - vendor.length - 1)
@@ -196,7 +231,10 @@ export function names_constant (name :string, tags :string[]) :names_Constant {
 //__________________
 export const names_Defines_Modules = ["version"]
 export const names_Defines_Verbs :Record<string, string>= { make: "create" }
-export function names_define (name :string, tags :string[]) :names_Constant {
+export function names_define (
+    name : string,
+    tags : string[],
+  ) :names_Constant {
   const constant = names_constant(name, tags)
   const words    = constant.name.split("_")
   const owner    = words.find((word) => names_Defines_Modules.includes(word))
@@ -221,7 +259,10 @@ export function names_remap (words :string[]) :string[] {
   return result
 }
 //__________________
-export function names_path (name :string, tags :string[]) :names_Path {
+export function names_path (
+    name : string,
+    tags : string[],
+  ) :names_Path {
   const vendor = names_vendor(name, tags)
   const words  = names_remap(names_words(vendor === null ? name : name.slice(0, name.length - vendor.length)))
   const found  = words.findIndex((word) => names_Verbs.includes(word))
@@ -261,7 +302,10 @@ export function names_namespaces (parent :string[]) :string[] {
   return result
 }
 //__________________
-export function names_type (handle :string, tags :string[]) :string[] {
+export function names_type (
+    handle : string,
+    tags   : string[],
+  ) :string[] {
   const path   = names_path(handle, tags).object
   const bits   = names_words(names_Bits.type)
   const object = bits.every((word, index) => path[path.length - bits.length + index] === word) ? path.slice(0, 1 - bits.length) : path
@@ -274,7 +318,11 @@ export function names_type (handle :string, tags :string[]) :string[] {
   return [...result, object.slice(index).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")]
 }
 //__________________
-export function names_function (name :string, tags :string[], owner :string[] | null = null) :string[] | null {
+export function names_function (
+    name  : string,
+    tags  : string[],
+    owner : string[] | null = null,
+  ) :string[] | null {
   if (!name.startsWith(names_Function.prefix)) return null
   let result = name.slice(names_Function.prefix.length)
   const vendor = names_vendor(result, tags)
@@ -290,7 +338,10 @@ export function names_function (name :string, tags :string[], owner :string[] | 
   return [...base, ...words.filter((word) => qualifiers.includes(word)), names_Function.namespace, pascal]
 }
 //__________________
-export function names_handles (handles :string[], tags :string[]) :Map<string, string[]> {
+export function names_handles (
+    handles : string[],
+    tags    : string[],
+  ) :Map<string, string[]> {
   const result = new Map<string, string[]>()
   for (const [name, path] of Object.entries(names_Types)) result.set(name, [names_Subject, ...path])
   for (const handle of handles) {
@@ -304,14 +355,22 @@ export function names_handles (handles :string[], tags :string[]) :Map<string, s
   return result
 }
 //__________________
-export function names_owner (names :Map<string, string[]>, struct :string, tags :string[]) :string[] {
+export function names_owner (
+    names  : Map<string, string[]>,
+    struct : string,
+    tags   : string[],
+  ) :string[] {
   const path = names.get(struct)
   if (path === undefined) return names_type(struct, tags).slice(0, -1)
   const owner = Object.values(names_Members).includes(path[path.length - 1] ?? "") ? path.slice(0, -1) : path
   return [...owner.slice(0, -1), (owner[owner.length - 1] ?? "").toLowerCase()]
 }
 //__________________
-export function names_owners (spec :astTF, handles :string[], tags :string[]) :Map<string, string[]> {
+export function names_owners (
+    spec    : astTF,
+    handles : string[],
+    tags    : string[],
+  ) :Map<string, string[]> {
   const names  = names_handles(handles, tags)
   const result = new Map<string, string[]>()
   for (let module = 0; module < spec.data.modules.length; module++) {
@@ -341,7 +400,11 @@ export function names_owners (spec :astTF, handles :string[], tags :string[]) :M
 }
 //__________________
 export const names_Commands = "vulkan/commands.atf"
-export function names_commands (spec :astTF, handles :string[], tags :string[]) :Map<string, string[]> {
+export function names_commands (
+    spec    : astTF,
+    handles : string[],
+    tags    : string[],
+  ) :Map<string, string[]> {
   const result = new Map<string, string[]>()
   const owners = handles.map((handle) => names_type(handle, tags)).filter((path) => path.length > 2).map((path) => path.slice(1).map((word) => word.toLowerCase()))
   const source = spec.data.modules.findIndex((entry) => entry.path === names_Commands)
@@ -362,7 +425,10 @@ export function names_commands (spec :astTF, handles :string[], tags :string[]) 
 }
 //__________________
 export const names_Enum = "enum"
-export function names_values (ast :astTF, module :Id) :Set<Id> {
+export function names_values (
+    ast    : astTF,
+    module : Id,
+  ) :Set<Id> {
   const result = new Set<Id>()
   atf_walk(ast, module, { type: (id) => {
     const entry = atf_type(ast, id)
@@ -378,7 +444,15 @@ export function names_values (ast :astTF, module :Id) :Set<Id> {
   return result
 }
 //__________________
-export function names_rename (ast :astTF, handles :string[], tags :string[], owners :Map<string, string[]> = new Map(), constants :Set<string> = new Set(), defines :Set<string> = new Set()) :void {
+export function names_rename (
+    ast        : astTF,
+    handles    : string[],
+    tags       : string[],
+    owners     : Map<string, string[]> = new Map(),
+    constants  : Set<string> = new Set(),
+    defines    : Set<string> = new Set(),
+    structures : Map<string, string> = new Map(),
+  ) :void {
   const names = names_handles(handles, tags)
   for (let module = 0; module < ast.data.modules.length; module++) {
     const values = names_values(ast, module)
@@ -417,8 +491,8 @@ export function names_rename (ast :astTF, handles :string[], tags :string[], own
           if (renamed !== undefined) ast.data.expressions[id] = renamed
           return
         }
-        const value = names_value(source)
-        if (value === null) return
+        const value = structures.get(source)
+        if (value === undefined) return
         ast.data.expressions[id] = { affix: {
           operator : { name: atf_add_identifier(ast, module, ".") },
           right    : atf_add_expression_identifier(ast, module, value),
@@ -429,8 +503,9 @@ export function names_rename (ast :astTF, handles :string[], tags :string[], own
       const entry = atf_type(ast, expression.type.id)
       if (!("primitive" in entry)) return
       const source  = atf_source(ast, module, entry.primitive.name.location as Location)
-      const renamed = names.get(source) ?? names_function(source, tags, owners.get(source) ?? null) ?? (source.startsWith(names_Type) ? names_type(source, tags) : null)
+      const renamed = names.get(source) ?? names_function(source, tags, owners.get(source) ?? null) ?? (source.startsWith(names_Type) ? names_type(source.replace(names_Bits.type, names_Bits.set), tags) : null)
       if (renamed === undefined || renamed === null) return
+      if (entry.primitive.optional) return void (entry.primitive.name = atf_add_identifier(ast, module, renamed.join(".")))
       const replacement = ast.data.expressions[atf_add_expression_affix_dot(ast, module, renamed)]
       if (replacement !== undefined) ast.data.expressions[id] = replacement
     }})

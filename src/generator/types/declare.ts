@@ -10,7 +10,7 @@ import {
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import { modules_path, modules_Declared, modules_declaration, modules_types, modules_Submodules, modules_Separator, type modules_Key } from "../modules"
-import { names_Types, names_Type, names_type, names_enum_value, names_enum_suffixed, names_Enum, names_vendor, names_handles, names_Members, names_Subject } from "../names"
+import { names_Types, names_Type, names_type, names_enum_value, names_enum_values, names_Enum, names_vendor, names_handles, names_Members, names_Subject } from "../names"
 import { object_Extern, object_Subtypes, object_aliases, object_next } from "../object/create"
 import { header_label, header_alias, header_path_solve } from "../object/header"
 import { functions_namespaces, functions_declarations } from "../functions"
@@ -52,18 +52,8 @@ export function declare_values (ast :astTF, module :Id, first :Id | undefined, t
     const source = atf_source(ast, module, (binding.name as Identifier).location as Location)
     values.push({ binding: statement.variable.id, source, renamed: names_enum_value(source, type, tags) })
   }
-  const tagged = values.map((value) => {
-    const collides = values.some((other) => other !== value && other.renamed === value.renamed)
-    const vendor   = names_vendor(value.source, tags)
-    return collides && vendor !== null ? "_" + vendor.toLowerCase() : ""
-  })
-  const names = values.map((value, index) => value.renamed + (tagged[index] ?? ""))
-  values.forEach((value, index) => {
-    const name     = names[index] ?? value.renamed
-    const collides = names.some((other, position) => position !== index && other === name)
-    const kept     = names_enum_suffixed(value.source, type, tags).toLowerCase() + (tagged[index] ?? "")
-    atf_binding(ast, value.binding).name = atf_add_identifier(ast, module, collides ? kept : name)
-  })
+  const names = names_enum_values(values.map((value) => value.source), type, tags)
+  for (const value of values) atf_binding(ast, value.binding).name = atf_add_identifier(ast, module, names.get(value.source) ?? value.renamed)
 }
 //__________________
 export function declare_type (spec :astTF, name :string, tags :string[], result :astTF, module :Id, handles :string[] = [], declared :string | null = null) :Id | null {

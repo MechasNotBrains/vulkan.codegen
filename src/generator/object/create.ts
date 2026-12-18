@@ -26,7 +26,7 @@ export type object_Config = {
 //__________________
 export const object_Namespace = "C"
 export const object_Extern    = "extern"
-export const object_Pragmas   = [object_Extern, "nullable", "many", "inline"]
+export const object_Pragmas   = [object_Extern, "nullable", "many", "inline", "sentinel"]
 //__________________
 export const object_Sections  = { commands: "C Functions", aliases: "Aliases" }
 export const object_Subtypes  = "Subtypes"

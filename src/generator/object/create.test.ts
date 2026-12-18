@@ -199,6 +199,10 @@ describe("mvulkan.generator.object | create", () => {
     expect(type.pragmas).toBeUndefined()
   })
 
+  it("must keep the sentinel pragma", () => {
+    expect(object_Pragmas).toContain("sentinel")
+  })
+
   it("must keep the inline pragma", () => {
     const spec = spec_create()
     for (const procedure of spec.data.procedures) procedure.pragmas = atf_add_pragma_key(spec, 1, "inline")

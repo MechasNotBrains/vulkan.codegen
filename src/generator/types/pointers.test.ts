@@ -7,10 +7,10 @@ import { describe, it, expect } from "bun:test"
 import type { astTF, Id } from "@heysokam/astTF"
 import {
   atf_create, atf_add_module, atf_add_identifier, atf_add_type, atf_add_expression_type,
-  atf_add_binding, atf_add_statement, atf_module, atf_type, atf_pragma_find,
+  atf_add_binding, atf_add_statement, atf_module, atf_type, atf_pragma_find, atf_add_procedure,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { pointers_convert } from "./pointers"
+import { pointers_convert, pointers_returns } from "./pointers"
 
 
 //______________________________________
@@ -69,6 +69,25 @@ describe("mvulkan.generator.types.pointers | convert", () => {
     pointers_convert(ast)
     expect((atf_type(ast, types[0] ?? 0) as { primitive :{ optional ?:boolean } }).primitive.optional).toBe(false)
     expect((atf_type(ast, types[1] ?? 0) as { ptr :{ optional ?:boolean } }).ptr.optional).toBe(true)
+  })
+
+  it("must list the return types of the procedures", () => {
+    const ast       = atf_create()
+    const module    = atf_add_module(ast, { path: "test.atf", source: "" })
+    const returned  = atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "T") } })
+    const procedure = atf_add_procedure(ast, { name: atf_add_identifier(ast, module, "spin"), returnType: atf_add_expression_type(ast, returned), impure: true })
+    atf_module(ast, module).body = atf_add_statement(ast, { procedure: { id: procedure } })
+    expect([...pointers_returns(ast, module)]).toEqual([returned])
+  })
+
+  it("must keep optional on a return type", () => {
+    const ast       = atf_create()
+    const module    = atf_add_module(ast, { path: "test.atf", source: "" })
+    const returned  = atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "T"), optional: true } })
+    const procedure = atf_add_procedure(ast, { name: atf_add_identifier(ast, module, "spin"), returnType: atf_add_expression_type(ast, returned), impure: true })
+    atf_module(ast, module).body = atf_add_statement(ast, { procedure: { id: procedure } })
+    pointers_convert(ast)
+    expect((atf_type(ast, returned) as { primitive :{ optional ?:boolean } }).primitive.optional).toBe(true)
   })
 
   it("must mark an optional value that is not a pointer as nullable", () => {

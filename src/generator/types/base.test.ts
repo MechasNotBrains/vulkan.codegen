@@ -72,6 +72,14 @@ describe("mvulkan.generator.types | convert", () => {
     expect(atf_pragma_find(ast, 0, pointer.ptr.pragmas, "many")).not.toBeNull()
   })
 
+  it("must mark a cstring as terminated by 0", () => {
+    const ast = ast_create("cstring", [{ start: 0, end: 6 }])
+    ast.data.pragmas = []
+    types_strings(ast)
+    const pointer = ast.data.types[0] as { ptr :{ pragmas :number } }
+    expect(atf_pragma_find(ast, 0, pointer.ptr.pragmas, "sentinel")).not.toBeNull()
+  })
+
   it("must turn an mstring into a pointer to many mutable u8", () => {
     const ast = ast_create("mstring", [{ start: 0, end: 6 }])
     ast.data.pragmas = []
