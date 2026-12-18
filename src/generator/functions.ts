@@ -9,8 +9,8 @@ import {
   atf_add_pragma, atf_add_type, atf_add_expression_type, atf_add_expression_identifier,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { modules_Paths, modules_body } from "./modules"
-import { names_function } from "./names"
+import { modules_Paths, modules_body, modules_Submodules, modules_Separator } from "./modules"
+import { names_function, names_Commands } from "./names"
 
 
 //______________________________________
@@ -113,8 +113,19 @@ export function functions_namespace (spec :astTF, tags :string[], owners :Map<st
   return functions_namespaces(result, module, functions_declarations(spec, tags, owners, key, result, module), 0)
 }
 //__________________
+export const functions_Sources = [functions_Spec, names_Commands]
+export function functions_owned (owner :string[], key :string) :boolean {
+  const [parent, child] = key.split(modules_Separator)
+  if (owner[1] !== parent) return false
+  const inner = (owner[2] ?? "").toLowerCase()
+  if (child !== undefined) return inner === child
+  return !(modules_Submodules[parent ?? ""] ?? []).includes(inner)
+}
 export function functions_declarations (spec :astTF, tags :string[], owners :Map<string, string[]>, key :string, ast :astTF, module :Id) :functions_Declaration[] {
-  const source = spec.data.modules.findIndex((entry) => entry.path === functions_Spec)
+  return functions_Sources.flatMap((path) => functions_declarations_from(spec, spec.data.modules.findIndex((entry) => entry.path === path), tags, owners, key, ast, module))
+}
+//__________________
+export function functions_declarations_from (spec :astTF, source :Id, tags :string[], owners :Map<string, string[]>, key :string, ast :astTF, module :Id) :functions_Declaration[] {
   const result :functions_Declaration[]= []
   let current = source < 0 ? undefined : atf_module(spec, source).body
   while (current !== undefined) {
@@ -126,13 +137,13 @@ export function functions_declarations (spec :astTF, tags :string[], owners :Map
     if (!("procedure" in entry)) continue
     const original = atf_source(spec, source, (atf_procedure(spec, entry.procedure.id).name as Identifier).location as Location)
     const owner    = owners.get(original)
-    if (owner === undefined || owner.slice(1).join(".") !== key) continue
+    if (owner === undefined || !functions_owned(owner, key)) continue
     const name = names_function(original, tags, owner)
     if (name === null) continue
     const copied  = atf_copy_statement(spec, source, ast, module, id)
     const pointer = atf_type(ast, (atf_statement(ast, copied).type as { id :Id }).id)
     if ("procedure" in pointer) atf_procedure(ast, pointer.procedure.id).name = atf_add_identifier(ast, module, name[name.length - 1] ?? "")
-    result.push({ path: name.slice(owner.length, -1), id: copied })
+    result.push({ path: name.slice(1 + key.split(modules_Separator).length, -1), id: copied })
   }
   return result
 }

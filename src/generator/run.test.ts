@@ -5,10 +5,10 @@ import { describe, it, expect, spyOn, beforeAll, afterAll } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { tests_folder_create, tests_folders_remove, tests_Root } from "./tests"
-import { generator_run, generator_error, generator_Prefix } from "./run"
+import { generator_run, generator_error, generator_Prefix, generator_expand } from "./run"
 import { types_Module } from "./types/base"
 import { functions_Module } from "./functions"
-import { modules_Paths } from "./modules"
+import { modules_Paths, modules_Submodules } from "./modules"
 
 
 //______________________________________
@@ -27,6 +27,19 @@ describe("mvulkan.generator | error", () => {
     generator_error("something", "failed")
     expect(spy).toHaveBeenCalledWith(generator_Prefix, "Error:", "something", "failed")
     spy.mockRestore()
+  })
+})
+
+
+//______________________________________
+// @section Generator: Expand
+//____________________________
+describe("mvulkan.generator | expand", () => {
+  it("must list every key followed by the keys of its submodules", () => {
+    modules_Submodules.gizmo = ["spin"]
+    const keys = generator_expand(["gizmo", "widget"])
+    delete modules_Submodules.gizmo
+    expect(keys).toEqual(["gizmo", "gizmo/spin", "widget"])
   })
 })
 
@@ -91,6 +104,31 @@ describe("mvulkan.generator | run", () => {
     const code = readFileSync(minim(modules_Paths.result), "utf8")
     expect(code).toContain("proc ok (")
     expect(code).toContain("proc check (")
+  })
+
+  it("generates the logical device and queue files in the device folder", () => {
+    expect(readFileSync(minim("device/logical.atf"), "utf8")).toContain("type Logical {.backing:usize.}= enum\n")
+    expect(readFileSync(minim("device/queue.atf"), "utf8")).toContain("type Queue {.backing:usize.}= enum\n")
+    expect(readFileSync(minim("device/logical.atf"), "utf8")).not.toContain("create_args")
+  })
+
+  it("imports the logical device and queue into the device module", () => {
+    const code = readFileSync(minim(modules_Paths.device), "utf8")
+    expect(code).toContain("import ./device/logical\n")
+    expect(code).toContain("alias Logical = logical.Logical\n")
+    expect(code).not.toContain("import ./device/physical\n")
+  })
+
+  it("generates the command module with the command buffer handle", () => {
+    expect(readFileSync(minim(modules_Paths.command), "utf8")).toContain("type Buffer {.backing:usize.}= enum\n")
+  })
+
+  it("generates the version module", () => {
+    const code = readFileSync(minim("version.atf"), "utf8")
+    expect(code).toContain("const api_1_4 = vk.version.create_api(")
+    expect(code).toContain("proc create_api (variant :any; M :@TypeOf(variant); m :@TypeOf(variant); p :@TypeOf(variant)) {.inline.} :@TypeOf(variant)=\n")
+    expect(code).toContain("cast[u32](")
+    expect(code).not.toContain("@cast(")
   })
 
   it("leaves out the spec pragmas of the types module", () => {

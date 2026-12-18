@@ -2,23 +2,26 @@
 //  vulkan.codegen  |  Copyright (C) Ivan Mar (sOkam!)  |  GPL-3.0-or-later  :
 //:___________________________________________________________________________
 import { join, dirname } from "node:path"
-import { readFileSync, writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs"
 import type { astTF, Identifier, Location } from "@heysokam/astTF"
 import { atf_walk, atf_binding, atf_source, atf_pragma_filter, atf_module } from "@heysokam/astTF/helpers"
 import { types_convert, types_strings, types_module } from "./types/base"
-import { declare_module, declare_names } from "./types/declare"
+import { declare_module, declare_names, declare_submodules } from "./types/declare"
 import { handles_convert } from "./types/handles"
+import { extensions_add } from "./types/extensions"
 import { pointers_convert } from "./types/pointers"
 import { defaults_convert } from "./types/defaults"
 import { lengths_convert } from "./types/lengths"
-import { names_rename, names_owners } from "./names"
+import { names_rename, names_owners, names_commands } from "./names"
 import { object_create, object_Pragmas } from "./object/create"
 import { object_header, module_header, module_sections, module_groups, header_members_unresolved } from "./object/header"
-import { modules_registry, modules_members, modules_Paths } from "./modules"
+import { modules_registry, modules_members, modules_members_submodules, modules_Paths, modules_Submodules, modules_Separator, type modules_Key } from "./modules"
 import { instance_Config } from "./object/instance"
 import { result_module } from "./object/result"
 import { functions_module, functions_convert } from "./functions"
 import { constants_names, constants_declare } from "./constants"
+import { defines_names, defines_declare } from "./types/defines"
+import { templates_convert } from "./templates"
 import { python_find } from "./tools"
 import {
   vko_scripts_find,
@@ -37,7 +40,8 @@ export const dir_cache = [...dir_bin, ".cache"]
 //__________________
 export const generator_Prefix = "[mvulkan]"
 export const generator_Output = join(...dir_cache, "mvulkan", "vulkan.atf")
-export const generator_Declared :(keyof typeof modules_Paths)[]= ["application", "result", "validation", "extensions", "allocator"]
+export const generator_Declared :(modules_Key)[]= ["application", "result", "validation", "extensions", "allocator"]
+export const generator_Listed   :modules_Key[]= ["device", "command"]
 //__________________
 export function generator_error (...message :string[]) :void { console.error(generator_Prefix, "Error:", ...message) }
 
@@ -94,21 +98,20 @@ export function generator_run (
   types_convert(ast)
   defaults_convert(ast)
   const tags   = generator_tags(ast)
-  const owners    = names_owners(ast, handles, tags)
+  const owners    = new Map([...names_commands(ast, handles, tags), ...names_owners(ast, handles, tags)])
   const constants = constants_names(ast)
+  const defines   = defines_names(ast)
   const object    = object_create(ast, tags, instance_Config)
-  generator_module_convert(object, handles, tags, owners, constants)
+  generator_module_convert(object, handles, tags, owners, constants, defines)
   const functions = functions_module(ast, tags, owners)
-  generator_module_convert(functions, handles, tags, owners, constants)
-  const declared = constants_declare(ast, tags, Object.fromEntries(generator_Declared.map((key) => [key, declare_module(ast, declare_names(key), key, tags, owners, handles)])))
-  for (const module of Object.values(declared)) generator_module_convert(module, handles, tags, owners, constants)
-  if (declared.result !== undefined) result_module(declared.result)
+  generator_module_convert(functions, handles, tags, owners, constants, defines)
   const typesAst   = types_module(ast, tags)
   atf_pragma_filter(typesAst, object_Pragmas)
+  const declared = generator_declare(ast, generator_Declared, tags, owners, handles, constants, defines)
   for (const module of [typesAst, functions, ...Object.values(declared)]) module_sections(module, 0, module_groups(module, 0))
   const generated  = { types: typesAst, instance: object, functions, ...declared }
   const registry   = modules_registry(generated)
-  const members    = Object.fromEntries(Object.entries(generated).map(([key, module]) => [key, modules_members(module)]))
+  const members    = modules_members_submodules(Object.fromEntries(Object.entries(generated).map(([key, module]) => [key, modules_members(module as astTF)])))
   const unresolved = [...new Set([
     ...object_header(object, 0, instance_Config.handle, tags, registry),
     ...[functions, ...Object.values(declared)].flatMap((module) => module_header(module, 0, registry)),
@@ -122,11 +125,32 @@ export function generator_run (
   return 0
 }
 //__________________
-export function generator_module_convert (module :astTF, handles :string[], tags :string[], owners :Map<string, string[]>, constants :Set<string>) :void {
+export function generator_expand (keys :modules_Key[]) :modules_Key[] {
+  return keys.flatMap((key) => [key, ...(modules_Submodules[key] ?? []).map((child) => key + modules_Separator + child)])
+}
+//__________________
+export function generator_declare (ast :astTF, keys :modules_Key[], tags :string[], owners :Map<string, string[]>, handles :string[], constants :Set<string>, defines :Set<string>) :Partial<Record<modules_Key, astTF>> {
+  const listed   = generator_expand(generator_Listed)
+  const expanded = [...generator_expand(keys), ...listed]
+  const modules  = Object.fromEntries(expanded.map((key) => [key, declare_module(ast, declare_names(key), key, tags, owners, handles, listed.includes(key))]))
+  for (const key of listed) if (atf_module(modules[key] as astTF, 0).body === undefined) delete modules[key]
+  const declared = defines_declare(ast, tags, constants_declare(ast, tags, modules))
+  for (const module of Object.values(declared)) if (module !== undefined) generator_module_convert(module, handles, tags, owners, constants, defines)
+  for (const key of expanded) {
+    const module = declared[key]
+    if (module !== undefined && modules_Submodules[key] !== undefined) declare_submodules(module, key, declared)
+  }
+  if (declared.result !== undefined) result_module(declared.result)
+  if (declared.extensions !== undefined) extensions_add(ast, tags, declared.extensions)
+  return declared
+}
+//__________________
+export function generator_module_convert (module :astTF, handles :string[], tags :string[], owners :Map<string, string[]>, constants :Set<string>, defines :Set<string>) :void {
   types_strings(module)
   lengths_convert(module)
   pointers_convert(module)
-  names_rename(module, handles, tags, owners, constants)
+  templates_convert(module)
+  names_rename(module, handles, tags, owners, constants, defines)
   atf_pragma_filter(module, object_Pragmas)
   functions_convert(module)
 }
@@ -134,7 +158,10 @@ export function generator_module_convert (module :astTF, handles :string[], tags
 export function generator_module_write (root :string, output :string, outdir :string, ast :astTF) :number {
   const path = atf_module(ast, 0).path
   const atf  = join(dirname(output), path)
+  const zm   = join(outdir, path.replace(/\.atf$/, ".zm"))
+  mkdirSync(dirname(atf), { recursive: true })
+  mkdirSync(dirname(zm), { recursive: true })
   writeFileSync(atf, JSON.stringify(ast))
-  return runic_run(root, atf, join(outdir, path.replace(/\.atf$/, ".zm")))
+  return runic_run(root, atf, zm)
 }
 

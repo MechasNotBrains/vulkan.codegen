@@ -42,14 +42,14 @@ describe("mvulkan.generator.types.pointers | convert", () => {
     expect((atf_type(ast, types[1] ?? 0) as Pointer).ptr.mutable).toBe(false)
   })
 
-  it("must mark a pointer to mutable data as mutable, and clear the mutability of the data", () => {
+  it("must mark a pointer to mutable data as mutable", () => {
     const { ast, types } = ast_create(true, [true])
     pointers_convert(ast)
     expect((atf_type(ast, types[1] ?? 0) as Pointer).ptr.mutable).toBe(true)
     expect((atf_type(ast, types[0] ?? 0) as Primitive).primitive.mutable).toBe(false)
   })
 
-  it("must mark each pointer of a pointer chain with the mutability of what it points to", () => {
+  it("must mark each pointer in a chain by what it points to", () => {
     const { ast, types } = ast_create(false, [false, true])
     pointers_convert(ast)
     expect((atf_type(ast, types[2] ?? 0) as Pointer).ptr.mutable).toBe(false)
@@ -62,7 +62,7 @@ describe("mvulkan.generator.types.pointers | convert", () => {
     expect((atf_type(ast, types[0] ?? 0) as Primitive).primitive.mutable).toBe(false)
   })
 
-  it("must clear the optional marker of every type that is not a pointer, and keep it on pointers", () => {
+  it("must keep optional only on pointers", () => {
     const { ast, types } = ast_create(false, [true])
     ;(atf_type(ast, types[0] ?? 0) as Primitive & { primitive :{ optional ?:boolean } }).primitive.optional = true
     ;(atf_type(ast, types[1] ?? 0) as Pointer & { ptr :{ optional ?:boolean } }).ptr.optional = true
@@ -71,7 +71,7 @@ describe("mvulkan.generator.types.pointers | convert", () => {
     expect((atf_type(ast, types[1] ?? 0) as { ptr :{ optional ?:boolean } }).ptr.optional).toBe(true)
   })
 
-  it("must mark the binding of an optional type that is not a pointer as nullable", () => {
+  it("must mark an optional value that is not a pointer as nullable", () => {
     const { ast, types } = ast_create(false, [])
     ;(atf_type(ast, types[0] ?? 0) as { primitive :{ optional ?:boolean } }).primitive.optional = true
     pointers_convert(ast)
@@ -86,7 +86,7 @@ describe("mvulkan.generator.types.pointers | convert", () => {
     expect(ast.data.bindings[0]?.pragmas).toBeUndefined()
   })
 
-  it("must read the mutability of a pointee before any type is cleared", () => {
+  it("must read mutability before clearing it", () => {
     const { ast, types } = ast_create(true, [true])
     const shared  = atf_add_binding(ast, { name: atf_add_identifier(ast, 0, "other"), dataType: atf_add_expression_type(ast, types[0] ?? 0) })
     const first   = atf_add_statement(ast, { variable: { id: shared, next: atf_module(ast, 0).body } as { id :Id } })
@@ -95,7 +95,7 @@ describe("mvulkan.generator.types.pointers | convert", () => {
     expect((atf_type(ast, types[1] ?? 0) as Pointer).ptr.mutable).toBe(true)
   })
 
-  it("must read the mutability of an inner pointer before that pointer is converted", () => {
+  it("must read an inner pointer's mutability before converting it", () => {
     const { ast, types } = ast_create(false, [true, true])
     pointers_convert(ast)
     expect((atf_type(ast, types[2] ?? 0) as Pointer).ptr.mutable).toBe(true)

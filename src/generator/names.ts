@@ -4,11 +4,11 @@
 // @deps astTF
 import type { astTF, Id, Location, Identifier } from "@heysokam/astTF"
 import {
-  atf_walk, atf_expression, atf_type, atf_source, atf_add_expression_affix_dot, atf_binding, atf_add_identifier,
-  atf_add_expression_identifier, atf_procedure, atf_statement,
+  atf_walk, atf_statement_next, atf_expression, atf_expression_identifier_name, atf_type, atf_source, atf_add_expression_affix_dot, atf_binding, atf_add_identifier,
+  atf_add_expression_identifier, atf_procedure, atf_statement, atf_module,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { modules_Paths, modules_Owners, modules_Base } from "./modules"
+import { modules_Paths, modules_Owners, modules_Base, modules_Submodules, type modules_Key } from "./modules"
 
 
 //______________________________________
@@ -42,7 +42,11 @@ export const names_Words :Record<string, string>= {
 }
 //__________________
 export const names_Phrases :Record<string, string[]>= {
-  "proc addr" : ["proc"],
+  "proc addr"             : ["proc"],
+  "debug utils messenger" : ["validation", "debug"],
+  "debug utils"           : ["validation", "debug"],
+  "message severity"      : ["severity"],
+  "message type"          : ["messageType"],
 }
 //__________________
 export const names_Prefix   = /^(pfn|p+)(?=[A-Z])/
@@ -67,6 +71,9 @@ export const names_Arguments :Record<string, string>= {
   pCreateInfo : "arg",
   pAllocator  : "A",
   pInstance   : "result",
+  major       : "M",
+  minor       : "m",
+  patch       : "p",
 }
 //__________________
 export const names_Values :Record<string, string[]>= {
@@ -114,7 +121,12 @@ export function names_enum_value (name :string, type :string, tags :string[]) :s
 //__________________
 export const names_Types :Record<string, string[]>= {
   VkFlags               : ["Flags32"],
+  VkBool32              : ["Bool32"],
   VkStructureType       : ["Structure"],
+  VkObjectType          : ["Object"],
+  VkQueue               : ["device", "Queue"],
+  VkDevice              : ["device", "Logical"],
+  VkCommandBuffer       : ["command", "Buffer"],
   VkResult              : ["Result"],
   VkAllocationCallbacks : ["Allocator"],
   VkApplicationInfo     : ["Application"],
@@ -165,7 +177,7 @@ export function names_binding_rename (name :string, pointer :boolean = false) :s
   return [...words.filter((word) => !names_Trailing.includes(word)), ...words.filter((word) => names_Trailing.includes(word))].join("_")
 }
 //__________________
-export type names_Constant = { module :keyof typeof modules_Paths, name :string }
+export type names_Constant = { module :modules_Key, name :string }
 export const names_Constants :Record<string, string>= {
   VK_TRUE  : "True",
   VK_FALSE : "False",
@@ -176,10 +188,20 @@ export function names_constant (name :string, tags :string[]) :names_Constant {
   if (vendor !== null) rest = rest.slice(0, rest.length - vendor.length - 1)
   const words  = rest.toLowerCase().split("_").filter((word) => word.length > 0)
   const owner  = words.find((word) => modules_Owners[word] !== undefined || word in modules_Paths)
-  const module = owner === undefined ? modules_Base : modules_Owners[owner] ?? owner as keyof typeof modules_Paths
+  const module = owner === undefined ? modules_Base : modules_Owners[owner] ?? owner as modules_Key
   const kept   = words.filter((word) => word !== owner || !module.startsWith(word))
   const result = [...kept.filter((word) => !names_Trailing.includes(word)), ...kept.filter((word) => names_Trailing.includes(word))]
   return { module, name: names_Constants[name] ?? result.join("_") }
+}
+//__________________
+export const names_Defines_Modules = ["version"]
+export const names_Defines_Verbs :Record<string, string>= { make: "create" }
+export function names_define (name :string, tags :string[]) :names_Constant {
+  const constant = names_constant(name, tags)
+  const words    = constant.name.split("_")
+  const owner    = words.find((word) => names_Defines_Modules.includes(word))
+  const renamed  = words.filter((word) => word !== owner).map((word) => names_Defines_Verbs[word] ?? word).join("_")
+  return { module: owner ?? constant.module, name: renamed }
 }
 //__________________
 export function names_remap (words :string[]) :string[] {
@@ -226,10 +248,30 @@ export function names_path (name :string, tags :string[]) :names_Path {
 //______________________________________
 // @section Names: Rename
 //____________________________
+export const names_Namespaces :Record<string, string[]>= {
+  "vk.validation"       : ["debug"],
+  "vk.validation.debug" : ["severity", "messageType"],
+  "vk.allocator"        : ["system", "internal"],
+}
+//__________________
+export function names_namespaces (parent :string[]) :string[] {
+  if (parent.length === 1) return Object.keys(modules_Paths)
+  const result = [...(names_Namespaces[parent.join(".")] ?? [])]
+  if (parent.length === 2) result.push(...(modules_Submodules[parent[1] ?? ""] ?? []))
+  return result
+}
+//__________________
 export function names_type (handle :string, tags :string[]) :string[] {
-  const object = names_path(handle, tags).object
-  const last   = object[object.length - 1] ?? ""
-  return [names_Subject, ...object.slice(0, -1), last.charAt(0).toUpperCase() + last.slice(1)]
+  const path   = names_path(handle, tags).object
+  const bits   = names_words(names_Bits.type)
+  const object = bits.every((word, index) => path[path.length - bits.length + index] === word) ? path.slice(0, 1 - bits.length) : path
+  const result = [names_Subject]
+  let   index  = 0
+  while (index < object.length - 1 && names_namespaces(result).includes(object[index] ?? "")) {
+    result.push(object[index] ?? "")
+    index += 1
+  }
+  return [...result, object.slice(index).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")]
 }
 //__________________
 export function names_function (name :string, tags :string[], owner :string[] | null = null) :string[] | null {
@@ -241,7 +283,7 @@ export function names_function (name :string, tags :string[], owner :string[] | 
   const base       = owner ?? [names_Subject]
   const verbs      = [...names_Verbs, ...Object.values(names_Functions)]
   const qualifiers = names_Qualifiers[base[base.length - 1] ?? ""] ?? []
-  const words      = names_words(result).map((word) => names_Functions[word] ?? word)
+  const words      = names_remap(names_words(result).map((word) => names_Functions[word] ?? word))
   const rest       = words.filter((word) => !qualifiers.includes(word) && !base.includes(word))
   const ordered    = [...rest.filter((word) => !verbs.includes(word)), ...rest.filter((word) => verbs.includes(word))]
   const pascal     = ordered.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")
@@ -252,15 +294,19 @@ export function names_handles (handles :string[], tags :string[]) :Map<string, s
   const result = new Map<string, string[]>()
   for (const [name, path] of Object.entries(names_Types)) result.set(name, [names_Subject, ...path])
   for (const handle of handles) {
-    const type = names_type(handle, tags)
+    const table  = names_Types[handle]
+    const type   = table === undefined ? names_type(handle, tags) : [names_Subject, ...table]
+    const vendor = names_vendor(handle, tags) ?? ""
+    const base   = handle.slice(0, handle.length - vendor.length)
     result.set(handle, type)
-    for (const [suffix, member] of Object.entries(names_Members)) result.set(handle + suffix, [...type, member])
+    for (const [suffix, member] of Object.entries(names_Members)) result.set(base + suffix + vendor, [...type, member])
   }
   return result
 }
 //__________________
 export function names_owner (names :Map<string, string[]>, struct :string, tags :string[]) :string[] {
-  const path  = names.get(struct) ?? names_type(struct, tags)
+  const path = names.get(struct)
+  if (path === undefined) return names_type(struct, tags).slice(0, -1)
   const owner = Object.values(names_Members).includes(path[path.length - 1] ?? "") ? path.slice(0, -1) : path
   return [...owner.slice(0, -1), (owner[owner.length - 1] ?? "").toLowerCase()]
 }
@@ -286,9 +332,31 @@ export function names_owners (spec :astTF, handles :string[], tags :string[]) :M
         if (!("primitive" in field)) continue
         const pointer = atf_source(spec, module, field.primitive.name.location as Location)
         if (!pointer.startsWith(names_Function.prefix) || result.has(pointer)) continue
-        result.set(pointer, names_owner(names, struct, tags))
+        const owner = names_owner(names, struct, tags)
+        if (owner.length > 1) result.set(pointer, owner)
       }
     }})
+  }
+  return result
+}
+//__________________
+export const names_Commands = "vulkan/commands.atf"
+export function names_commands (spec :astTF, handles :string[], tags :string[]) :Map<string, string[]> {
+  const result = new Map<string, string[]>()
+  const owners = handles.map((handle) => names_type(handle, tags)).filter((path) => path.length > 2).map((path) => path.slice(1).map((word) => word.toLowerCase()))
+  const source = spec.data.modules.findIndex((entry) => entry.path === names_Commands)
+  let current = source < 0 ? undefined : atf_module(spec, source).body
+  while (current !== undefined) {
+    const statement = atf_statement(spec, current)
+    current = (Object.values(statement)[0] as { next ?:Id }).next
+    if (!("type" in statement)) continue
+    const entry = atf_type(spec, statement.type.id)
+    if (!("procedure" in entry)) continue
+    const pointer = atf_source(spec, source, (atf_procedure(spec, entry.procedure.id).name as Identifier).location as Location)
+    if (!pointer.startsWith(names_Function.prefix)) continue
+    const object = names_path(names_Subject + pointer.slice(names_Function.prefix.length), tags).object
+    const owner  = owners.find((words) => object.some((_, index) => words.every((word, offset) => object[index + offset] === word)))
+    if (owner !== undefined) result.set(pointer, [names_Subject, ...owner])
   }
   return result
 }
@@ -310,15 +378,21 @@ export function names_values (ast :astTF, module :Id) :Set<Id> {
   return result
 }
 //__________________
-export function names_rename (ast :astTF, handles :string[], tags :string[], owners :Map<string, string[]> = new Map(), constants :Set<string> = new Set()) :void {
+export function names_rename (ast :astTF, handles :string[], tags :string[], owners :Map<string, string[]> = new Map(), constants :Set<string> = new Set(), defines :Set<string> = new Set()) :void {
   const names = names_handles(handles, tags)
   for (let module = 0; module < ast.data.modules.length; module++) {
     const values = names_values(ast, module)
-    atf_walk(ast, module, { procedure: (id) => {
+    const top    = new Set<Id>()
+    for (let current = atf_module(ast, module).body; current !== undefined; current = atf_statement_next(ast, current)) top.add(current)
+    let arguments_ = new Map<string, string>()
+    atf_walk(ast, module, { statement: (id) => {
+      if (top.has(id)) arguments_ = new Map()
+    }, procedure: (id) => {
       let current = atf_procedure(ast, id).arguments as Id | undefined
       while (current !== undefined) {
         const argument = atf_binding(ast, current)
         const source   = argument.name === undefined ? undefined : atf_source(ast, module, argument.name.location as Location)
+        if (source !== undefined && names_Arguments[source] !== undefined) arguments_.set(source, names_Arguments[source])
         if (source !== undefined) argument.name = atf_add_identifier(ast, module, names_Arguments[source] ?? names_binding_rename(names_prefix_remove(source)))
         current = argument.next
       }
@@ -330,9 +404,14 @@ export function names_rename (ast :astTF, handles :string[], tags :string[], own
     }, expression: (id) => {
       const expression = atf_expression(ast, id)
       if ("identifier" in expression) {
-        const source = atf_source(ast, module, (expression.identifier.name as Identifier).location as Location)
-        if (constants.has(source)) {
-          const constant = names_constant(source, tags)
+        const source = atf_expression_identifier_name(ast, module, id)
+        const local  = arguments_.get(source)
+        if (local !== undefined) {
+          ast.data.expressions[id] = { identifier: { name: atf_add_identifier(ast, module, local) } }
+          return
+        }
+        if (constants.has(source) || defines.has(source)) {
+          const constant = defines.has(source) ? names_define(source, tags) : names_constant(source, tags)
           const path     = constant.module === modules_Base ? [names_Subject, constant.name] : [names_Subject, constant.module, constant.name]
           const renamed  = ast.data.expressions[atf_add_expression_affix_dot(ast, module, path)]
           if (renamed !== undefined) ast.data.expressions[id] = renamed

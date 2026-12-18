@@ -53,7 +53,7 @@ describe("mvulkan.generator.types.defaults | convert", () => {
     expect(value(ast)).toBe("0")
   })
 
-  it("must give a nullable field of an alias that resolves to an integer the default value 0", () => {
+  it("must give 0 to a nullable alias of an integer", () => {
     const ast = ast_create("VkFlagsLike", true)
     defaults_convert(ast)
     expect(value(ast)).toBe("0")

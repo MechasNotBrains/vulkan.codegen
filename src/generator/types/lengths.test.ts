@@ -64,7 +64,7 @@ describe("mvulkan.generator.types.lengths | convert", () => {
     expect(many(ast, pointer)).toBe(false)
   })
 
-  it("must make the pointer optional when its length is a sibling with an optional type", () => {
+  it("must make the pointer optional when its length is optional", () => {
     const { ast, pointer } = ast_create(true, true)
     lengths_convert(ast)
     expect(optional(ast, pointer)).toBe(true)
@@ -77,7 +77,7 @@ describe("mvulkan.generator.types.lengths | convert", () => {
     expect(value === undefined ? null : (atf_expression(ast, value).literal as { kind :number }).kind).toBe(5)
   })
 
-  it("must not make the pointer optional when its length is a sibling with a required type", () => {
+  it("must not make the pointer optional when its length is required", () => {
     const { ast, pointer } = ast_create(true, false)
     lengths_convert(ast)
     expect(optional(ast, pointer)).toBe(false)

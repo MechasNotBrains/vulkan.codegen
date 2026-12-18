@@ -12,6 +12,8 @@ import { atf_module, atf_statement, atf_type, atf_alias, atf_procedure, atf_expr
 export const modules_Paths = {
   types       : "types.atf",
   instance    : "instance.atf",
+  device      : "device.atf",
+  command     : "command.atf",
   result      : "result.atf",
   allocator   : "allocator.atf",
   application : "application.atf",
@@ -21,17 +23,30 @@ export const modules_Paths = {
   base        : "base.atf",
 }
 //__________________
+export const modules_Submodules :Record<string, string[]>= {
+  device : ["physical", "logical", "queue"],
+}
+export const modules_Separator = "/"
+//__________________
+export type modules_Key = string
+export const modules_Extension = ".atf"
+export function modules_path (key :modules_Key) :string {
+  return (modules_Paths as Record<string, string>)[key] ?? key + modules_Extension
+}
+//__________________
 export const modules_Base = "base"
-export const modules_Owners :Record<string, keyof typeof modules_Paths>= {
+export const modules_Owners :Record<string, modules_Key>= {
   extension : "extensions",
   layer     : "validation",
   memory    : "allocator",
 }
 //__________________
-export const modules_Declared :Record<string, keyof typeof modules_Paths>= {
+export const modules_Declared :Record<string, modules_Key>= {
   Flags32     : "types",
   Flags64     : "types",
   Structure   : "types",
+  Bool32      : "types",
+  Object      : "types",
   Result      : "result",
   Allocator   : "allocator",
   Application : "application",
@@ -39,7 +54,7 @@ export const modules_Declared :Record<string, keyof typeof modules_Paths>= {
   extensions  : "extensions",
 }
 //__________________
-export const modules_Renamed :Record<string, keyof typeof modules_Paths>= {
+export const modules_Renamed :Record<string, modules_Key>= {
   Fn : "functions",
 }
 
@@ -91,6 +106,20 @@ export function modules_members (ast :astTF) :modules_Member[] {
   return modules_members_chain(ast, atf_module(ast, 0).body, [])
 }
 //__________________
+export function modules_members_submodules (members :Partial<Record<modules_Key, modules_Member[]>>) :Partial<Record<modules_Key, modules_Member[]>> {
+  const result = { ...members }
+  for (const [key, list] of Object.entries(members)) {
+    const [parent, child] = key.split(modules_Separator)
+    if (parent === undefined || child === undefined || list === undefined) continue
+    result[parent] = [
+      ...(result[parent] ?? []),
+      { path: child, namespace: true },
+      ...list.map((member) => ({ path: child + "." + member.path, namespace: member.namespace })),
+    ]
+  }
+  return result
+}
+//__________________
 export function modules_declarations (ast :astTF) :string[] {
   const result :string[]= []
   let current = atf_module(ast, 0).body
@@ -103,13 +132,28 @@ export function modules_declarations (ast :astTF) :string[] {
 }
 
 
+//__________________
+export function modules_types (ast :astTF) :string[] {
+  const result :string[]= []
+  let current = atf_module(ast, 0).body
+  while (current !== undefined) {
+    const statement = atf_statement(ast, current)
+    const name      = modules_declaration(ast, current)
+    if (name !== undefined && !("expression" in statement)) result.push(atf_source(ast, 0, name.location as Location))
+    current = (Object.values(statement)[0] as { next ?:Id }).next
+  }
+  return result
+}
+
+
 //______________________________________
 // @section Modules: Registry
 //____________________________
-export function modules_registry (generated :Partial<Record<keyof typeof modules_Paths, astTF>>) :Record<string, keyof typeof modules_Paths> {
-  const result :Record<string, keyof typeof modules_Paths>= {}
-  for (const [key, ast] of Object.entries(generated) as [keyof typeof modules_Paths, astTF][]) {
-    for (const name of modules_declarations(ast)) result[name] = key
+export function modules_registry (generated :Partial<Record<modules_Key, astTF>>) :Record<string, modules_Key> {
+  const result :Record<string, modules_Key>= {}
+  for (const [key, ast] of Object.entries(generated) as [modules_Key, astTF][]) {
+    for (const name of modules_types(ast)) result[name] = key
   }
+  for (const key of Object.keys(generated)) result[key] = key
   return { ...result, ...modules_Declared }
 }

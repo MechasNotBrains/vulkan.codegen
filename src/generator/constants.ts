@@ -8,7 +8,7 @@ import {
   atf_copy_statement, atf_statement_chain,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { modules_Paths } from "./modules"
+import { modules_path, type modules_Key } from "./modules"
 import { names_constant } from "./names"
 
 
@@ -58,8 +58,8 @@ export function constants_alias (spec :astTF, module :Id, statement :Id) :string
   return "primitive" in type ? atf_source(spec, module, type.primitive.name.location as Location) : null
 }
 //__________________
-export function constants_declare (spec :astTF, tags :string[], modules :Partial<Record<keyof typeof modules_Paths, astTF>>) :Partial<Record<keyof typeof modules_Paths, astTF>> {
-  const added = new Map<keyof typeof modules_Paths, Id[]>()
+export function constants_declare (spec :astTF, tags :string[], modules :Partial<Record<modules_Key, astTF>>) :Partial<Record<modules_Key, astTF>> {
+  const added = new Map<modules_Key, Id[]>()
   constants_each(spec, (name, statement, source) => {
     const constant = names_constant(name, tags)
     const alias    = constants_alias(spec, source, statement)
@@ -70,7 +70,7 @@ export function constants_declare (spec :astTF, tags :string[], modules :Partial
     let target = modules[constant.module]
     if (target === undefined) {
       target = atf_create()
-      atf_add_module(target, { path: modules_Paths[constant.module], source: "" })
+      atf_add_module(target, { path: modules_path(constant.module), source: "" })
       modules[constant.module] = target
     }
     const copied = atf_copy_statement(spec, source, target, 0, statement)

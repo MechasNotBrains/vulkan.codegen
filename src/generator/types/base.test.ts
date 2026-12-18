@@ -94,7 +94,7 @@ describe("mvulkan.generator.types | module", () => {
     expect(atf_module(ast, 0).path).toBe(types_Module)
   })
 
-  it("must declare every spec type the tables place in the types module, except the ones it builds itself", () => {
+  it("must declare the types module types that it does not build itself", () => {
     const spec   = spec_create()
     const module = 0
     const value  = atf_add_statement(spec, { variable: { id: atf_add_binding(spec, { name: atf_add_identifier(spec, module, "VK_GIZMO_KIND_SPIN"), field: true }) } })
@@ -113,7 +113,7 @@ describe("mvulkan.generator.types | module", () => {
     expect(tests_rendered(types_module(spec_create(), ["KHR"]))).toStartWith(header_License.split("\n").map((line) => "#" + line).join("\n") + "\n")
   })
 
-  it("must import mstd privately and declare each flags type of the spec as the mstd.EnumSet of its generic, backed by its spec integer", () => {
+  it("must declare each flags type as an mstd.EnumSet", () => {
     const code = tests_rendered(types_module(spec_create(), ["KHR"]))
     expect(code).toContain("import @mstd {.private.}\n")
     expect(code).toContain("type Flags32 [Flag]= mstd.EnumSet[Flag, u32]\n")

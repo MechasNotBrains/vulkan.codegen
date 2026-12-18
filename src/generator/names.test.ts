@@ -8,12 +8,13 @@ import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
 import {
   atf_create, atf_add_module, atf_add_identifier, atf_add_type, atf_add_expression_type,
   atf_add_binding, atf_add_statement, atf_statement_chain, atf_module, atf_expression, atf_type, atf_source,
-  atf_add_expression_identifier, atf_add_procedure, atf_add_expression_type_primitive, atf_binding,
+  atf_add_expression_identifier, atf_add_procedure, atf_add_expression_type_primitive, atf_binding, atf_add_expression,
+  atf_expression_identifier_name,
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import {
-  names_path, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
-  names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values,
+  names_path, names_type, names_handles, names_commands, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
+  names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_define, names_Arguments, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values, names_Phrases, names_Types, names_Namespaces,
 } from "./names"
 import { modules_Owners } from "./modules"
 
@@ -62,12 +63,12 @@ function literal (ast :astTF, id :Id) :string {
 // @section Names: Rename
 //____________________________
 describe("mvulkan.generator.names | rename", () => {
-  it("must remap the names of the members of every object with the same table", () => {
+  it("must rename object members with the members table", () => {
     expect(names_Members["CreateInfo"]).toBe("create_args")
     expect(names_Members["CreateFlags"]).toBe("Flags")
   })
 
-  it("must rename every use of a handle to its namespace and its type", () => {
+  it("must rename every use of a handle", () => {
     const { ast, bindings } = ast_create(["VkInstance", "VkDevice", "VkPhysicalDevice"])
     names_rename(ast, Handles, Tags)
     expect(renamed(ast, bindings[0])).toBe("vk.Instance")
@@ -75,31 +76,31 @@ describe("mvulkan.generator.names | rename", () => {
     expect(renamed(ast, bindings[2])).toBe("vk.device.Physical")
   })
 
-  it("must rename every use of a type on the type table to its name in the vk namespace", () => {
+  it("must rename every use of a type from the types table", () => {
     const { ast, bindings } = ast_create(["VkFlags", "VkStructureType", "VkResult", "VkAllocationCallbacks", "VkApplicationInfo", "VkResult"])
     names_rename(ast, Handles, Tags)
     expect(bindings.map((binding) => renamed(ast, binding))).toEqual(["vk.Flags32", "vk.Structure", "vk.Result", "vk.Allocator", "vk.Application", "vk.Result"])
   })
 
-  it("must rename every use of a function pointer type to its name in the Fn namespace", () => {
-    const { ast, bindings } = ast_create(["PFN_vkVoidFunction", "PFN_vkDebugUtilsMessengerCallbackEXT"])
+  it("must rename every use of a function pointer", () => {
+    const { ast, bindings } = ast_create(["PFN_vkVoidFunction", "PFN_vkGizmoSpinCallbackEXT"])
     names_rename(ast, Handles, Tags)
-    expect(bindings.map((binding) => renamed(ast, binding))).toEqual(["vk.Fn.Void", "vk.Fn.DebugUtilsMessengerCallback"])
+    expect(bindings.map((binding) => renamed(ast, binding))).toEqual(["vk.Fn.Void", "vk.Fn.GizmoSpinCallback"])
   })
 
-  it("must rename every use of a data type to its type in the module that declares it", () => {
+  it("must rename every use of a data type", () => {
     const { ast, bindings } = ast_create(["VkExtensionProperties", "VkLayerProperties"])
     names_rename(ast, Handles, Tags)
     expect(bindings.map((binding) => renamed(ast, binding))).toEqual(["vk.extensions.Properties", "vk.validation.Properties"])
   })
 
-  it("must rename every use of a type that no table overrides to its path in the vk namespace", () => {
+  it("must rename every use of a type that is not in any table", () => {
     const { ast, bindings } = ast_create(["VkThingStuffKind", "VkThingStuffDataEXT", "VkWidget32"])
     names_rename(ast, Handles, Tags)
-    expect(bindings.map((binding) => renamed(ast, binding))).toEqual(["vk.thing.stuff.Kind", "vk.thing.stuff.Data", "vk.Widget32"])
+    expect(bindings.map((binding) => renamed(ast, binding))).toEqual(["vk.ThingStuffKind", "vk.ThingStuffData", "vk.Widget32"])
   })
 
-  it("must rename every structure type value to its enum literal", () => {
+  it("must rename structure type values to enum values", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "test.atf", source: "" })
     const values = ["VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO", "VK_STRUCTURE_TYPE_APPLICATION_INFO"].map((name) =>
@@ -114,7 +115,7 @@ describe("mvulkan.generator.names | rename", () => {
     expect(names_Fields["pNext"]).toBe("next")
   })
 
-  it("must rename every procedure argument on the argument table", () => {
+  it("must rename arguments with the arguments table", () => {
     const ast       = atf_create()
     const module    = atf_add_module(ast, { path: "test.atf", source: "" })
     const arguments_ = ["pCreateInfo", "pAllocator", "pInstance"].map((name) => atf_add_binding(ast, { name: atf_add_identifier(ast, module, name) }))
@@ -125,7 +126,36 @@ describe("mvulkan.generator.names | rename", () => {
     expect(arguments_.map((id) => atf_source(ast, 0, ast.data.bindings[id]?.name?.location as Location))).toEqual(["arg", "A", "result"])
   })
 
-  it("must rename every field on the field table, and no other binding", () => {
+  it("must rename the uses of a renamed argument inside its procedure", () => {
+    const ast       = atf_create()
+    const module    = atf_add_module(ast, { path: "test.atf", source: "" })
+    const argument  = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "pCreateInfo") })
+    const use       = atf_add_expression_identifier(ast, module, "pCreateInfo")
+    const procedure = atf_add_procedure(ast, { name: atf_add_identifier(ast, module, "spin"), arguments: argument, impure: true, body: atf_add_statement(ast, { expression: { id: use } }) })
+    const other     = atf_add_expression_identifier(ast, module, "pCreateInfo")
+    atf_module(ast, module).body = atf_statement_chain(ast, [atf_add_statement(ast, { procedure: { id: procedure } }), atf_add_statement(ast, { expression: { id: other } })])
+    names_rename(ast, Handles, Tags)
+    expect(dotted(ast, use)).toBe("arg")
+    expect(dotted(ast, other)).toBe("pCreateInfo")
+  })
+
+  it("must not rename @cast", () => {
+    const ast       = atf_create()
+    const module    = atf_add_module(ast, { path: "test.atf", source: "" })
+    const argument  = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "pCreateInfo") })
+    ast.data.synthetic = "@cast"
+    const use       = atf_add_expression(ast, { identifier: { name: { location: { start: 0, end: 4 }, synthetic: true } } })
+    const procedure = atf_add_procedure(ast, { name: atf_add_identifier(ast, module, "spin"), arguments: argument, impure: true, body: atf_add_statement(ast, { expression: { id: use } }) })
+    atf_module(ast, module).body = atf_add_statement(ast, { procedure: { id: procedure } })
+    names_rename(ast, Handles, Tags)
+    expect(atf_expression_identifier_name(ast, module, use)).toBe("@cast")
+  })
+
+  it("must rename the version arguments to M, m and p", () => {
+    expect([names_Arguments.major, names_Arguments.minor, names_Arguments.patch]).toEqual(["M", "m", "p"])
+  })
+
+  it("must rename fields with the fields table", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "test.atf", source: "" })
     const field  = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "enabledLayerCount"), field: true })
@@ -136,7 +166,7 @@ describe("mvulkan.generator.names | rename", () => {
     expect(atf_source(ast, 0, ast.data.bindings[other]?.name?.location as Location)).toBe("enabledLayerCount")
   })
 
-  it("must remove the prefix of every procedure argument that is not on the argument table", () => {
+  it("must remove the prefix of other arguments", () => {
     const ast       = atf_create()
     const module    = atf_add_module(ast, { path: "test.atf", source: "" })
     const arguments_ = ["pLayerName", "pPropertyCount", "pApiVersion"].map((name) => atf_add_binding(ast, { name: atf_add_identifier(ast, module, name) }))
@@ -147,7 +177,7 @@ describe("mvulkan.generator.names | rename", () => {
     expect(arguments_.map((id) => atf_source(ast, 0, ast.data.bindings[id]?.name?.location as Location))).toEqual(["layer_name", "property_count", "api_version"])
   })
 
-  it("must keep the names of the values of an enum", () => {
+  it("must keep enum value names", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "test.atf", source: "" })
     const values = ["Null", "_"].map((name) => atf_add_binding(ast, { name: atf_add_identifier(ast, module, name), field: true }))
@@ -157,7 +187,7 @@ describe("mvulkan.generator.names | rename", () => {
     expect(values.map((id) => atf_source(ast, 0, ast.data.bindings[id]?.name?.location as Location))).toEqual(["Null", "_"])
   })
 
-  it("must list the bindings of the values of every enum, and no field of any other object", () => {
+  it("must list enum values only", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "test.atf", source: "" })
     const object = (keyword :string, name :string) => {
@@ -175,7 +205,7 @@ describe("mvulkan.generator.names | rename", () => {
     expect([...names_values(ast, module)]).toEqual([value.value])
   })
 
-  it("must remove the prefix of every field that is not on the field table", () => {
+  it("must remove the prefix of other fields", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "test.atf", source: "" })
     const field  = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "pQueuePriorities"), field: true })
@@ -184,7 +214,7 @@ describe("mvulkan.generator.names | rename", () => {
     expect(atf_source(ast, 0, ast.data.bindings[field]?.name?.location as Location)).toBe("queue_priorities")
   })
 
-  it("must rename every use of a member type to its name inside the type of its handle", () => {
+  it("must rename every use of a handle member", () => {
     const { ast, bindings } = ast_create(["VkInstanceCreateInfo", "VkInstanceCreateFlags", "VkDeviceCreateInfo"])
     names_rename(ast, Handles, Tags)
     expect(renamed(ast, bindings[0])).toBe("vk.Instance.create_args")
@@ -198,57 +228,63 @@ describe("mvulkan.generator.names | rename", () => {
 // @section Names: Remap
 //____________________________
 describe("mvulkan.generator.names | function", () => {
-  it("must name a function pointer type inside the Fn namespace, without its prefix and its Function suffix", () => {
+  it("must name a function pointer without PFN_vk and Function", () => {
     expect(names_function("PFN_vkVoidFunction", Tags)).toEqual(["vk", "Fn", "Void"])
     expect(names_function("PFN_vkFreeFunction", Tags)).toEqual(["vk", "Fn", "Free"])
   })
 
-  it("must remove the vendor tag of a function pointer type", () => {
-    expect(names_function("PFN_vkDebugUtilsMessengerCallbackEXT", Tags)).toEqual(["vk", "Fn", "DebugUtilsMessengerCallback"])
+  it("must remove the vendor tag of a function pointer", () => {
+    expect(names_function("PFN_vkGizmoSpinCallbackEXT", Tags)).toEqual(["vk", "Fn", "GizmoSpinCallback"])
   })
 
-  it("must remap a function pointer name that has a remapped name", () => {
+  it("must rename phrases before removing owner words", () => {
+    names_Phrases["gizmo spin"] = ["widget"]
+    expect(names_function("PFN_vkGizmoSpinTurnFunction", Tags, ["vk", "widget"])).toEqual(["vk", "widget", "Fn", "Turn"])
+    delete names_Phrases["gizmo spin"]
+  })
+
+  it("must use the functions table name", () => {
     expect(names_function("PFN_vkAllocationFunction", Tags)).toEqual(["vk", "Fn", "Alloc"])
     expect(names_function("PFN_vkReallocationFunction", Tags)).toEqual(["vk", "Fn", "Resize"])
   })
 
-  it("must name a function pointer type inside the Fn namespace of its owner", () => {
+  it("must put a function pointer in its owner's Fn namespace", () => {
     expect(names_function("PFN_vkSpinFunction", Tags, ["vk", "gizmo"])).toEqual(["vk", "gizmo", "Fn", "Spin"])
   })
 
-  it("must put a function pointer type whose name has a qualifier of its owner inside the namespace of that qualifier", () => {
+  it("must put a qualified function pointer in its qualifier namespace", () => {
     names_Qualifiers.gizmo = ["inner"]
     expect(names_function("PFN_vkInnerFreeNotification", Tags, ["vk", "gizmo"])).toEqual(["vk", "gizmo", "inner", "Fn", "NotificationFree"])
     delete names_Qualifiers.gizmo
   })
 
-  it("must put the verb of a function pointer name after its object", () => {
+  it("must put the verb last", () => {
     expect(names_function("PFN_vkFreeWidgetFunction", Tags, ["vk", "gizmo"])).toEqual(["vk", "gizmo", "Fn", "WidgetFree"])
   })
 
-  it("must remove the words of its owner from the name of a function pointer type", () => {
+  it("must remove owner words from a function pointer name", () => {
     expect(names_function("PFN_vkGizmoWidgetCallbackEXT", Tags, ["vk", "gizmo", "widget"])).toEqual(["vk", "gizmo", "widget", "Fn", "Callback"])
   })
 
-  it("must not name a type that is not a function pointer", () => {
+  it("must not name other types", () => {
     expect(names_function("VkInstance", Tags)).toBeNull()
   })
 })
 
 
 describe("mvulkan.generator.names | enum prefix", () => {
-  it("must give the prefix of its type when the value starts with it", () => {
+  it("must give the type prefix when the value has it", () => {
     expect(names_enum_prefix("VK_GIZMO_KIND_SPIN_EXT", "VkGizmoKindEXT", Tags)).toBe("VK_GIZMO_KIND_")
   })
 
-  it("must give the vk prefix when the value does not start with the prefix of its type", () => {
+  it("must give the vk prefix otherwise", () => {
     expect(names_enum_prefix("VK_SPIN", "VkGizmoKind", Tags)).toBe("VK_")
   })
 })
 
 
 describe("mvulkan.generator.names | enum suffixed", () => {
-  it("must remove the prefix, the vendor tag and the bit suffix, and keep the suffixes the value table gives", () => {
+  it("must remove the prefix, vendor tag and bit suffix, but keep the table suffixes", () => {
     names_Values.VK_GIZMO_KIND_ = ["_INFO"]
     expect(names_enum_suffixed("VK_GIZMO_KIND_SPIN_INFO_EXT", "VkGizmoKind", Tags)).toBe("SPIN_INFO")
     delete names_Values.VK_GIZMO_KIND_
@@ -257,23 +293,23 @@ describe("mvulkan.generator.names | enum suffixed", () => {
 
 
 describe("mvulkan.generator.names | enum value", () => {
-  it("must remove the prefix of its type from an enum value", () => {
+  it("must remove the type prefix from an enum value", () => {
     expect(names_enum_value("VK_GIZMO_KIND_SPIN_FAST", "VkGizmoKind", Tags)).toBe("spin_fast")
   })
 
-  it("must remove only the vk prefix from an enum value that does not start with the prefix of its type", () => {
+  it("must remove only VK_ when the value has no type prefix", () => {
     expect(names_enum_value("VK_SPIN_FAST", "VkGizmo", Tags)).toBe("spin_fast")
   })
 
-  it("must remove the prefix of its type from an enum value when the type has a vendor tag", () => {
+  it("must remove the type prefix when the type has a vendor tag", () => {
     expect(names_enum_value("VK_GIZMO_KIND_SPIN_EXT", "VkGizmoKindEXT", Tags)).toBe("spin")
   })
 
-  it("must remove the vendor tag and the bit suffix from an enum value", () => {
+  it("must remove the vendor tag and bit suffix from an enum value", () => {
     expect(names_enum_value("VK_GIZMO_SPIN_BIT_EXT", "VkGizmoFlagBits", Tags)).toBe("spin")
   })
 
-  it("must remove the suffixes the value table gives for the prefix of its type", () => {
+  it("must remove the suffixes from the values table", () => {
     names_Values.VK_GIZMO_KIND_ = ["_FAST"]
     expect(names_enum_value("VK_GIZMO_KIND_SPIN_FAST", "VkGizmoKind", Tags)).toBe("spin")
     delete names_Values.VK_GIZMO_KIND_
@@ -281,34 +317,60 @@ describe("mvulkan.generator.names | enum value", () => {
 })
 
 
+describe("mvulkan.generator.names | define", () => {
+  it("must move a version define to the version module", () => {
+    expect(names_define("VK_HEADER_VERSION_COMPLETE", Tags)).toEqual({ module: "version", name: "header_complete" })
+  })
+
+  it("must rename make to create", () => {
+    expect(names_define("VK_MAKE_API_VERSION", Tags)).toEqual({ module: "version", name: "create_api" })
+    expect(names_define("VK_MAKE_VERSION", Tags)).toEqual({ module: "version", name: "create" })
+  })
+
+  it("must name other defines like constants", () => {
+    expect(names_define("VK_USE_64_BIT_PTR_DEFINES", Tags)).toEqual({ module: "base", name: "use_64_bit_ptr_defines" })
+    expect(names_define("VK_RESULT_SPIN_COUNT", Tags)).toEqual({ module: "result", name: "spin_count" })
+  })
+})
+
+
 describe("mvulkan.generator.names | constant", () => {
-  it("must give a constant the name that the constants table gives it", () => {
+  it("must use the constants table name", () => {
     names_Constants.VK_GIZMO = "Gizmo"
     expect(names_constant("VK_GIZMO", Tags)).toEqual({ module: "base", name: "Gizmo" })
     delete names_Constants.VK_GIZMO
   })
 
-  it("must place a constant in the module of its owner word, keeping a word that does not name that module, and with max last", () => {
+  it("must send a constant to its owner module and put max last", () => {
     modules_Owners.gizmo = "application"
     expect(names_constant("VK_MAX_GIZMO_SPIN_SIZE", Tags)).toEqual({ module: "application", name: "gizmo_spin_size_max" })
     delete modules_Owners.gizmo
   })
 
-  it("must place a constant whose word is the key of a module in that module, without that word", () => {
+  it("must turn VK_RESULT_SPIN_COUNT into result.spin_count", () => {
     expect(names_constant("VK_RESULT_SPIN_COUNT", Tags)).toEqual({ module: "result", name: "spin_count" })
   })
 
-  it("must place a constant without an owner word in the base module, without its vendor tag", () => {
+  it("must send other constants to base without the vendor tag", () => {
     expect(names_constant("VK_WOBBLE_SIZE_EXT", Tags)).toEqual({ module: "base", name: "wobble_size" })
   })
 
-  it("must rename every use of a constant to its name in the vk namespace, through its module when it is not base", () => {
+  it("must rename every use of a constant", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "test.atf", source: "" })
     const values = ["VK_WOBBLE_SIZE_EXT", "VK_RESULT_SPIN_COUNT", "VK_GIZMO_OTHER"].map((name) => atf_add_binding(ast, { name: atf_add_identifier(ast, module, "value"), value: atf_add_expression_identifier(ast, module, name) }))
     atf_module(ast, module).body = atf_statement_chain(ast, values.map((id) => atf_add_statement(ast, { variable: { id } })))
     names_rename(ast, Handles, Tags, new Map(), new Set(["VK_WOBBLE_SIZE_EXT", "VK_RESULT_SPIN_COUNT"]))
     expect(values.map((id) => dotted(ast, ast.data.bindings[id]?.value as Id))).toEqual(["vk.wobble_size", "vk.result.spin_count", "VK_GIZMO_OTHER"])
+  })
+
+  it("must rename every use of a define", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "test.atf", source: "" })
+    const values = ["VK_MAKE_GIZMO_VERSION", "VK_WOBBLE_SIZE", "VK_GIZMO_OTHER"].map((name) => atf_add_binding(ast, { name: atf_add_identifier(ast, module, "value"), value: atf_add_expression_identifier(ast, module, name) }))
+    atf_module(ast, module).body = atf_statement_chain(ast, values.map((id) => atf_add_statement(ast, { variable: { id } })))
+    names_rename(ast, Handles, Tags, new Map(), new Set(), new Set(["VK_MAKE_GIZMO_VERSION", "VK_WOBBLE_SIZE"]))
+    expect(values.map((id) => dotted(ast, ast.data.bindings[id]?.value as Id))).toEqual(["vk.version.create_gizmo", "vk.wobble_size", "VK_GIZMO_OTHER"])
   })
 })
 
@@ -328,20 +390,88 @@ describe("mvulkan.generator.names | owners", () => {
     return ast
   }
 
-  it("must own every function pointer type by the struct that holds it as a field", () => {
-    const owners = names_owners(spec_create([["VkGizmoThing", "PFN_vkSpinFunction"]]), Handles, Tags)
-    expect(owners.get("PFN_vkSpinFunction")).toEqual(["vk", "gizmo", "thing"])
+  it("must give a function pointer the namespace of the struct that uses it", () => {
+    const owners = names_owners(spec_create([["VkApplicationSpinThing", "PFN_vkSpinFunction"]]), Handles, Tags)
+    expect(owners.get("PFN_vkSpinFunction")).toEqual(["vk", "application"])
   })
 
-  it("must own a function pointer type held by a member of a handle by that handle", () => {
+  it("must not give an owner when the struct has no namespace", () => {
+    const owners = names_owners(spec_create([["VkGizmoThing", "PFN_vkSpinFunction"]]), Handles, Tags)
+    expect(owners.has("PFN_vkSpinFunction")).toBe(false)
+  })
+
+  it("must give a function pointer the table name of its struct", () => {
+    names_Types.VkGizmoThing = ["Gizmo"]
+    const owners = names_owners(spec_create([["VkGizmoThing", "PFN_vkSpinFunction"]]), Handles, Tags)
+    delete names_Types.VkGizmoThing
+    expect(owners.get("PFN_vkSpinFunction")).toEqual(["vk", "gizmo"])
+  })
+
+  it("must give a handle the function pointers its members use", () => {
     const owners = names_owners(spec_create([["VkInstanceCreateInfo", "PFN_vkWobbleFunction"]]), Handles, Tags)
     expect(owners.get("PFN_vkWobbleFunction")).toEqual(["vk", "instance"])
   })
 
-  it("must rename every use of an owned function pointer type inside the Fn namespace of its owner", () => {
+  it("must give a vendor tagged handle the function pointers its members use", () => {
+    const owners = names_owners(spec_create([["VkApplicationSpinCreateInfoEXT", "PFN_vkWobbleFunction"]]), ["VkApplicationSpinEXT"], Tags)
+    expect(owners.get("PFN_vkWobbleFunction")).toEqual(["vk", "application", "spin"])
+  })
+
+  it("must rename every use of an owned function pointer", () => {
     const { ast, bindings } = ast_create(["PFN_vkSpinFunction"])
     names_rename(ast, Handles, Tags, new Map([["PFN_vkSpinFunction", ["vk", "gizmo", "thing"]]]))
     expect(renamed(ast, bindings[0])).toBe("vk.gizmo.thing.Fn.Spin")
+  })
+})
+
+
+describe("mvulkan.generator.names | commands", () => {
+  function spec_create (pointers :string[]) :astTF {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: names_Commands, source: "" })
+    atf_module(ast, module).body = atf_statement_chain(ast, pointers.map((pointer) => atf_add_statement(ast, { type: { id: atf_add_type(ast, { procedure: {
+      id       : atf_add_procedure(ast, { name: atf_add_identifier(ast, module, pointer), impure: true }),
+      mutable  : false,
+      optional : false,
+    } }) } })))
+    return ast
+  }
+
+  it("must give a command's function pointer to its handle", () => {
+    const owners = names_commands(spec_create(["PFN_vkCreateApplicationSpinEXT", "PFN_vkQueueBeginApplicationSpinLabelEXT"]), ["VkApplicationSpinEXT"], Tags)
+    expect(owners.get("PFN_vkCreateApplicationSpinEXT")).toEqual(["vk", "application", "spin"])
+    expect(owners.get("PFN_vkQueueBeginApplicationSpinLabelEXT")).toEqual(["vk", "application", "spin"])
+  })
+
+  it("must not give an owner to a command without a handle", () => {
+    const owners = names_commands(spec_create(["PFN_vkCreateWidget", "PFN_vkCreateWobble"]), ["VkGizmoSpinEXT", "VkWobble"], Tags)
+    expect(owners.has("PFN_vkCreateWidget")).toBe(false)
+    expect(owners.has("PFN_vkCreateWobble")).toBe(false)
+  })
+})
+
+
+describe("mvulkan.generator.names | handles", () => {
+  it("must name base types from the types table", () => {
+    expect(names_handles([], Tags).get("VkBool32")).toEqual(["vk", "Bool32"])
+    expect(names_handles([], Tags).get("VkObjectType")).toEqual(["vk", "Object"])
+    expect(names_handles([], Tags).get("VkQueue")).toEqual(["vk", "device", "Queue"])
+  })
+
+  it("must name a handle from the types table", () => {
+    names_Types.VkGizmoSpin = ["widget", "Spin"]
+    const names = names_handles(["VkGizmoSpin"], Tags)
+    delete names_Types.VkGizmoSpin
+    expect(names.get("VkGizmoSpin")).toEqual(["vk", "widget", "Spin"])
+    expect(names.get("VkGizmoSpinCreateInfo")).toEqual(["vk", "widget", "Spin", "create_args"])
+  })
+
+  it("must name handle members after the handle", () => {
+    expect(names_handles(["VkApplicationSpin"], Tags).get("VkApplicationSpinCreateInfo")).toEqual(["vk", "application", "Spin", "create_args"])
+  })
+
+  it("must put the vendor tag after the member name", () => {
+    expect(names_handles(["VkApplicationSpinEXT"], Tags).get("VkApplicationSpinCreateInfoEXT")).toEqual(["vk", "application", "Spin", "create_args"])
   })
 })
 
@@ -356,11 +486,11 @@ describe("mvulkan.generator.names | prefix", () => {
     expect(names_prefix_remove("pfnGizmoSpin")).toBe("GizmoSpin")
   })
 
-  it("must keep a name that starts with the letters of the function pointer prefix, without the prefix", () => {
+  it("must keep a name that only looks like it starts with pfn", () => {
     expect(names_prefix_remove("pfngizmo")).toBe("pfngizmo")
   })
 
-  it("must keep a name without a pointer prefix", () => {
+  it("must keep a name without a prefix", () => {
     expect(names_prefix_remove("apiVersion")).toBe("apiVersion")
     expect(names_prefix_remove("properties")).toBe("properties")
   })
@@ -368,17 +498,17 @@ describe("mvulkan.generator.names | prefix", () => {
 
 
 describe("mvulkan.generator.names | binding", () => {
-  it("must rename a binding to the snake case of its words", () => {
+  it("must turn a binding name into snake case", () => {
     expect(names_binding_rename("LayerName")).toBe("layer_name")
     expect(names_binding_rename("apiVersion")).toBe("api_version")
     expect(names_binding_rename("flags")).toBe("flags")
   })
 
-  it("must move a qualifier of the object of a binding after the object", () => {
+  it("must put a qualifier after its object", () => {
     expect(names_binding_rename("EnabledLayerNames")).toBe("layer_names_enabled")
   })
 
-  it("must find that a binding holds a function pointer from its type", () => {
+  it("must detect a function pointer field from its type", () => {
     const ast     = atf_create()
     const module  = atf_add_module(ast, { path: "gizmo.atf", source: "" })
     const pointer = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "pfnGizmo"), dataType: atf_add_expression_type_primitive(ast, module, "PFN_vkGizmoFunction"), field: true })
@@ -387,7 +517,7 @@ describe("mvulkan.generator.names | binding", () => {
     expect(names_pointer(ast, module, value)).toBe(false)
   })
 
-  it("must rename a field that holds a function pointer with the functions table", () => {
+  it("must rename a function pointer field with the functions table", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "gizmo.atf", source: "" })
     const field  = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "pfnInternalGizmo"), dataType: atf_add_expression_type_primitive(ast, module, "PFN_vkGizmoFunction"), field: true })
@@ -398,7 +528,7 @@ describe("mvulkan.generator.names | binding", () => {
     expect(atf_source(ast, module, (atf_binding(ast, field).name as Identifier).location as Location)).toBe("internal_spin")
   })
 
-  it("must rename the words of a function pointer binding with the functions table", () => {
+  it("must rename a function pointer binding with the functions table", () => {
     names_Functions.gizmo = "spin"
     expect(names_binding_rename("InternalGizmo", true)).toBe("internal_spin")
     expect(names_binding_rename("InternalGizmo")).toBe("internal_gizmo")
@@ -408,15 +538,15 @@ describe("mvulkan.generator.names | binding", () => {
 
 
 describe("mvulkan.generator.names | remap", () => {
-  it("replaces a word that has a remapped full word", () => {
+  it("replaces a short word with its full word", () => {
     expect(names_remap(["thing", "addr"])).toEqual(["thing", "address"])
   })
 
-  it("replaces a sequence of words that has a remapped phrase before remapping its single words", () => {
+  it("replaces a phrase before single words", () => {
     expect(names_remap(["instance", "proc", "addr"])).toEqual(["instance", "proc"])
   })
 
-  it("keeps the words that have no remapping", () => {
+  it("keeps words that have no replacement", () => {
     expect(names_remap(["instance", "create"])).toEqual(["instance", "create"])
   })
 })
@@ -430,33 +560,69 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_path("vkCreateInstance", Tags)).toEqual({ subject: ["vk"], object: ["instance"], verb: ["create"], vendor: null })
   })
 
-  it("moves a qualifier after the object it qualifies", () => {
+  it("moves a qualifier after its object", () => {
     expect(names_path("vkGetPhysicalDeviceProperties", Tags).object).toEqual(["device", "physical", "properties"])
   })
 
-  it("moves the qualifier of a properties object after the properties", () => {
+  it("moves a properties qualifier after properties", () => {
     expect(names_path("vkEnumerateInstanceExtensionProperties", Tags).object).toEqual(["instance", "properties", "extension"])
     expect(names_path("vkEnumerateInstanceLayerProperties", Tags).object).toEqual(["instance", "properties", "layer"])
   })
 
-  it("remaps a shortened word of a path to its full word", () => {
+  it("expands a short word in a path", () => {
     expect(names_path("vkGetThingAddr", Tags).object).toEqual(["thing", "address"])
   })
 
-  it("remaps a sequence of words of a path to its replacement words", () => {
+  it("replaces a phrase in a path", () => {
     expect(names_path("vkGetInstanceProcAddr", Tags)).toEqual({ subject: ["vk"], object: ["instance", "proc"], verb: ["get"], vendor: null })
   })
 
-  it("names the types of allocation after the allocator they belong to, followed by their qualifier", () => {
+  it("names allocation types after the allocator, then the qualifier", () => {
     expect(names_path("VkSystemAllocationScope", Tags).object).toEqual(["allocator", "system", "scope"])
     expect(names_path("VkInternalAllocationType", Tags).object).toEqual(["allocator", "internal", "type"])
   })
 
-  it("adds the implied qualifier of an unqualified object", () => {
+  it("renames debug utils messenger to validation debug", () => {
+    expect(names_type("VkDebugUtilsMessengerEXT", Tags)).toEqual(["vk", "validation", "Debug"])
+    expect(names_type("VkDebugUtilsMessengerCallbackDataEXT", Tags)).toEqual(["vk", "validation", "debug", "CallbackData"])
+  })
+
+  it("renames debug utils types to validation debug", () => {
+    expect(names_type("VkDebugUtilsLabelEXT", Tags)).toEqual(["vk", "validation", "debug", "Label"])
+    expect(names_type("VkDebugUtilsLabelEXT", Tags)).toEqual(["vk", "validation", "debug", "Label"])
+  })
+
+  it("renames message severity to severity", () => {
+    expect(names_type("VkDebugUtilsMessageSeverityFlagsEXT", Tags)).toEqual(["vk", "validation", "debug", "severity", "Flags"])
+  })
+
+  it("renames message type to messageType", () => {
+    expect(names_type("VkDebugUtilsMessageTypeFlagsEXT", Tags)).toEqual(["vk", "validation", "debug", "messageType", "Flags"])
+  })
+
+  it("only makes namespaces from the namespaces table, and joins the other words", () => {
+    expect(names_type("VkPhysicalDeviceShaderEarlyAndLateFragmentTestsFeaturesAMD", ["AMD"])).toEqual(["vk", "device", "physical", "ShaderEarlyAndLateFragmentTestsFeatures"])
+  })
+
+  it("only makes a namespace at the level the table gives", () => {
+    names_Namespaces["vk.application"] = ["spin"]
+    const placed = names_type("VkApplicationSpinTurnKind", Tags)
+    const other  = names_type("VkApplicationTurnSpinKind", Tags)
+    delete names_Namespaces["vk.application"]
+    expect(placed).toEqual(["vk", "application", "spin", "TurnKind"])
+    expect(other).toEqual(["vk", "application", "TurnSpinKind"])
+  })
+
+  it("names the flag bits type of an object as the Flag of that object", () => {
+    expect(names_type("VkApplicationFlagBits", Tags)).toEqual(["vk", "application", "Flag"])
+    expect(names_type("VkApplicationFlagBitsEXT", Tags)).toEqual(["vk", "application", "Flag"])
+  })
+
+  it("adds the implied qualifier when there is none", () => {
     expect(names_path("vkCreateDevice", Tags).object).toEqual(["device", "logical"])
   })
 
-  it("finds the verb after an object that starts the name", () => {
+  it("finds the verb after the object", () => {
     expect(names_path("vkQueueSubmit", Tags)).toEqual({ subject: ["vk"], object: ["queue"], verb: ["submit"], vendor: null })
     expect(names_path("vkCmdBindPipeline", Tags)).toEqual({ subject: ["vk"], object: ["cmd", "pipeline"], verb: ["bind"], vendor: null })
   })
@@ -465,7 +631,7 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_path("vkCmdPipelineBarrier", Tags).verb).toEqual([])
   })
 
-  it("removes the vendor suffix from the path and returns it on the side", () => {
+  it("removes the vendor tag and returns it", () => {
     expect(names_path("vkDeferredOperationJoinKHR", Tags)).toEqual({ subject: ["vk"], object: ["deferred", "operation"], verb: ["join"], vendor: "KHR" })
     expect(names_path("vkCmdSubpassShadingHUAWEI", Tags).vendor).toBe("HUAWEI")
   })

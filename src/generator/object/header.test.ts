@@ -6,12 +6,12 @@ import { describe, it, expect } from "bun:test"
 // @deps astTF
 import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
 import {
-  atf_create, atf_add_module, atf_module, atf_statement, atf_alias, atf_expression, atf_source, atf_comment,
+  atf_create, atf_add_module, atf_module, atf_statement, atf_alias, atf_expression, atf_source, atf_comment, atf_add_alias,
   atf_add_statement, atf_add_binding, atf_add_identifier, atf_add_expression_affix_dot, atf_statement_chain,
-  atf_add_type, atf_add_expression_identifier, atf_add_expression_namespace,
+  atf_add_type, atf_add_expression_identifier, atf_add_expression_namespace, atf_add_procedure,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { object_header, module_header, module_sections, module_groups, module_namespace, header_paths, header_members_unresolved, header_label, header_separator, header_path_solve, header_License } from "./header"
+import { object_header, module_header, module_sections, module_groups, module_namespace, header_paths, header_members_unresolved, header_label, header_separator, header_path_solve, header_License, module_Sections, module_Procedures, module_function } from "./header"
 import { modules_registry } from "../modules"
 import { tests_rendered } from "../tests"
 
@@ -106,11 +106,15 @@ describe("mvulkan.generator.object | header path", () => {
     expect(header_path_solve("root/device/physical.atf", "root/types.atf")).toBe("../types")
   })
 
+  it("must solve the import path of a module that has the same name as the folder of the importing module", () => {
+    expect(header_path_solve("root/device/physical.atf", "root/device.atf")).toBe("../device")
+  })
+
   it("must solve the import path of a module in a child folder", () => {
     expect(header_path_solve("root/instance.atf", "root/device/physical.atf")).toBe("./device/physical")
   })
 
-  it("must import the names a nested module uses from the path solved for it", () => {
+  it("must import what a nested module uses", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "device/physical.atf", source: "" })
     atf_module(ast, module).body = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, {
@@ -138,7 +142,7 @@ describe("mvulkan.generator.object | header modules", () => {
     expect(code).toContain("  import ./extensions\n")
   })
 
-  it("must import a module that the body uses under another name with that name", () => {
+  it("must import a renamed module under its new name", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "instance.atf", source: "" })
     atf_module(ast, module).body = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, {
@@ -180,7 +184,7 @@ describe("mvulkan.generator.object | header imports", () => {
     expect(tests_rendered(ast)).not.toContain("import Gizmo")
   })
 
-  it("must alias a module that is not an object to itself inside the private vk namespace when it uses itself through it", () => {
+  it("must alias a module to This when it uses itself", () => {
     const { ast, module } = module_create("validation.atf", [["vk", "validation", "Gizmo"]])
     expect(module_header(ast, module, modules_registry({}))).toEqual([])
     const code = tests_rendered(ast)
@@ -188,13 +192,19 @@ describe("mvulkan.generator.object | header imports", () => {
     expect(code).toContain("namespace vk {.private.}:\n  alias validation = This\n")
   })
 
-  it("must leave out the private vk namespace of a module that is not an object when it imports nothing", () => {
+  it("must alias its own module to This", () => {
+    const { ast, module } = module_create("gizmo.atf", [["vk", "gizmo", "Spin"]])
+    expect(module_header(ast, module, modules_registry({ gizmo: ast }))).toEqual([])
+    expect(tests_rendered(ast)).toContain("namespace vk {.private.}:\n  alias gizmo = This\n")
+  })
+
+  it("must skip the vk namespace when nothing is imported", () => {
     const { ast, module } = module_create("functions.atf", [])
     expect(module_header(ast, module, modules_registry({}))).toEqual([])
     expect(tests_rendered(ast)).not.toContain("namespace vk")
   })
 
-  it("must give a module that is not an object the license and the private vk namespace with its imports", () => {
+  it("must add the license and the imports", () => {
     const { ast, module } = module_create("functions.atf", [["vk", "Flags32"]])
     expect(module_header(ast, module, modules_registry({}))).toEqual([])
     const code = tests_rendered(ast)
@@ -229,7 +239,7 @@ describe("mvulkan.generator.object | header paths", () => {
 
 
 describe("mvulkan.generator.object | header members unresolved", () => {
-  it("must return the paths into a module that the module does not declare", () => {
+  it("must return paths that the module does not declare", () => {
     const { ast, module } = paths_module_create("validation.atf", [["vk", "validation", "spin", "Kind"], ["vk", "validation", "Fn", "Turn"]])
     expect(header_members_unresolved(ast, module, { validation: [{ path: "Fn", namespace: true }, { path: "Fn.Turn", namespace: false }] })).toEqual(["vk.validation.spin.Kind"])
   })
@@ -244,7 +254,7 @@ describe("mvulkan.generator.object | header members unresolved", () => {
     expect(header_members_unresolved(ast, module, { validation: [{ path: "Fn", namespace: true }] })).toEqual([])
   })
 
-  it("must return a path into a namespace of the module that the namespace does not declare", () => {
+  it("must return paths that a namespace does not declare", () => {
     const { ast, module } = paths_module_create("validation.atf", [["vk", "validation", "spin", "Kind"]])
     expect(header_members_unresolved(ast, module, { validation: [{ path: "spin", namespace: true }, { path: "spin.Fn", namespace: true }] })).toEqual(["vk.validation.spin.Kind"])
   })
@@ -274,8 +284,21 @@ describe("mvulkan.generator.object | module namespace", () => {
 })
 
 
+describe("mvulkan.generator.object | module function", () => {
+  it("must detect the Fn namespace", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "base.atf", source: "" })
+    const inner  = () => atf_add_statement(ast, { type: { id: atf_add_type(ast, { alias: { name: atf_add_identifier(ast, module, "Kind"), target: atf_add_expression_identifier(ast, module, "target") } }) } })
+    const fn     = atf_add_statement(ast, { expression: { id: atf_add_expression_namespace(ast, module, module_Sections.functions, inner()) } })
+    const other  = atf_add_statement(ast, { expression: { id: atf_add_expression_namespace(ast, module, "spin", inner()) } })
+    expect(module_function(ast, module, fn)).toBe(true)
+    expect(module_function(ast, module, other)).toBe(false)
+  })
+})
+
+
 describe("mvulkan.generator.object | module sections", () => {
-  it("must put the types of a module under their section, separated from each other, and its constants under theirs after them", () => {
+  it("must put the types and then the constants under their sections", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "base.atf", source: "" })
     const target = () => atf_add_expression_identifier(ast, module, "target")
@@ -301,7 +324,36 @@ describe("mvulkan.generator.object | module sections", () => {
     )
   })
 
-  it("must put the namespaces of a module under the Fn section, after its types and before its constants", () => {
+  it("must put other namespaces under Type Declaration", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "base.atf", source: "" })
+    const target = () => atf_add_expression_identifier(ast, module, "target")
+    const inner  = atf_add_statement(ast, { type: { id: atf_add_type(ast, { alias: { name: atf_add_identifier(ast, module, "Kind"), target: target() } }) } })
+    atf_module(ast, module).body = atf_statement_chain(ast, [
+      atf_add_statement(ast, { expression: { id: atf_add_expression_namespace(ast, module, "spin", inner) } }),
+      atf_add_statement(ast, { type: { id: atf_add_type(ast, { alias: { name: atf_add_identifier(ast, module, "Gizmo"), target: target() } }) } }),
+    ])
+    module_sections(ast, module, module_groups(ast, module))
+    const code = tests_rendered(ast)
+    expect(code).toContain("# @section Type Declaration\n#_____________________________\ntype Gizmo = target\nnamespace spin:\n")
+    expect(code).not.toContain("@section Fn")
+  })
+
+  it("must put imports and aliases under Submodules", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "base.atf", source: "" })
+    const target = () => atf_add_expression_identifier(ast, module, "target")
+    atf_module(ast, module).body = atf_statement_chain(ast, [
+      atf_add_statement(ast, { type: { id: atf_add_type(ast, { alias: { name: atf_add_identifier(ast, module, "Gizmo"), target: target() } }) } }),
+      atf_add_statement(ast, { alias: { id: atf_add_alias(ast, { name: atf_add_identifier(ast, module, "Spin"), target: target() }) } }),
+    ])
+    module_sections(ast, module, module_groups(ast, module))
+    const code = tests_rendered(ast)
+    expect(code).toContain("# @section " + module_Sections.submodules + "\n#_____________________________\nalias Spin = target\n")
+    expect(code.indexOf(module_Sections.submodules)).toBeLessThan(code.indexOf(module_Sections.types))
+  })
+
+  it("must put the Fn namespace between the types and the constants", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "base.atf", source: "" })
     const target = () => atf_add_expression_identifier(ast, module, "target")
@@ -330,6 +382,28 @@ describe("mvulkan.generator.object | module sections", () => {
       "#_____________________________\n" +
       "const count = target\n"
     )
+  })
+
+  it("must put procedures under the section the table gives their module", () => {
+    module_Procedures.gizmo = "Spin"
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    atf_module(ast, module).body = atf_add_statement(ast, { procedure: { id: atf_add_procedure(ast, { name: atf_add_identifier(ast, module, "turn"), impure: true }) } })
+    module_sections(ast, module, module_groups(ast, module))
+    delete module_Procedures.gizmo
+    expect(tests_rendered(ast)).toContain("# @section Spin\n#_____________________________\nproc turn")
+  })
+
+  it("must leave procedures of other modules without a section", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    atf_module(ast, module).body = atf_add_statement(ast, { procedure: { id: atf_add_procedure(ast, { name: atf_add_identifier(ast, module, "turn"), impure: true }) } })
+    module_sections(ast, module, module_groups(ast, module))
+    expect(tests_rendered(ast)).not.toContain("@section")
+  })
+
+  it("must put the version procedures under Process", () => {
+    expect(module_Procedures.version).toBe("Process")
   })
 })
 

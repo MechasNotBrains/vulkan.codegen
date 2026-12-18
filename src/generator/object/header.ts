@@ -13,7 +13,7 @@ import {
 import { relative, dirname } from "node:path"
 // @deps generator
 import { names_type, names_Subject, names_Function } from "../names"
-import { modules_Paths, modules_Renamed, type modules_Member } from "../modules"
+import { modules_path, modules_Paths, modules_Renamed, modules_declaration, type modules_Member, type modules_Key } from "../modules"
 
 
 //______________________________________
@@ -45,28 +45,28 @@ export function header_alias (ast :astTF, module :Id, name :string, target :Id, 
 }
 //__________________
 export function header_path_solve (from :string, to :string) :string {
-  const result = relative(dirname(from), to.replace(header_Atf, ""))
+  const result = relative(dirname(from), to).replace(header_Atf, "")
   return result.startsWith(".") ? result : header_Current + result
 }
 //__________________
-export function header_import (ast :astTF, module :Id, name :string, key :keyof typeof modules_Paths) :Id {
-  const path = atf_add_name(ast, module, header_path_solve(atf_module(ast, module).path, modules_Paths[key]))
+export function header_import (ast :astTF, module :Id, name :string, key :modules_Key) :Id {
+  const path = atf_add_name(ast, module, header_path_solve(atf_module(ast, module).path, modules_path(key)))
   if (modules_Renamed[name] === key) return atf_add_statement(ast, { import: { keyword: atf_add_identifier(ast, module, header_Import), path, alias: atf_add_identifier(ast, module, name) } })
   if (name === key) return atf_add_statement(ast, { import: { keyword: atf_add_identifier(ast, module, header_Import), path } })
   const symbol = atf_add_alias(ast, { name: atf_add_identifier(ast, module, name) })
   return atf_add_statement(ast, { import: { keyword: atf_add_identifier(ast, module, header_From), path, symbols: symbol } })
 }
 //__________________
-export type header_Registry = Record<string, keyof typeof modules_Paths>
+export type header_Registry = Record<string, modules_Key>
 export function header_imports (ast :astTF, module :Id, registry :header_Registry, local :string[]) :{ imports :Id[], unresolved :string[], own :string[] } {
   const imports    :Id[]= []
   const unresolved :string[]= []
   const own        :string[]= []
   for (const name of header_references(ast, module)) {
     if (local.includes(name)) continue
-    const key = modules_Renamed[name] ?? registry[name] ?? (name in modules_Paths ? name as keyof typeof modules_Paths : undefined)
+    const key = modules_Renamed[name] ?? registry[name] ?? (name in modules_Paths ? name as modules_Key : undefined)
     if (key === undefined) { unresolved.push(name); continue }
-    if (modules_Paths[key] === atf_module(ast, module).path) { own.push(name); continue }
+    if (modules_path(key) === atf_module(ast, module).path) { own.push(name); continue }
     imports.push(header_import(ast, module, name, key))
   }
   return { imports, unresolved, own }
@@ -104,8 +104,9 @@ export function header_namespace (ast :astTF, module :Id, name :string, body :Id
 // @section Header: Sections
 //____________________________
 export type module_Group = { name :string, statements :Id[] }
-export const module_Sections = { types: "Type Declaration", functions: names_Function.namespace, constants: "Constants" }
+export const module_Sections = { submodules: "Submodules", types: "Type Declaration", functions: names_Function.namespace, constants: "Constants" }
 export const module_Namespace = "namespace"
+export const module_Procedures :Record<string, string>= { version: "Process" }
 //__________________
 export function module_namespace (ast :astTF, module :Id, id :Id) :boolean {
   const statement = atf_statement(ast, id)
@@ -115,24 +116,37 @@ export function module_namespace (ast :astTF, module :Id, id :Id) :boolean {
   return atf_source(ast, module, (expression.keyword.keyword as Identifier).location as Location) === module_Namespace
 }
 //__________________
+export function module_function (ast :astTF, module :Id, id :Id) :boolean {
+  const name = modules_declaration(ast, id)
+  return name !== undefined && atf_source(ast, module, name.location as Location) === module_Sections.functions
+}
+//__________________
 export function module_groups (ast :astTF, module :Id) :module_Group[] {
   const others     :Id[]= []
+  const submodules :Id[]= []
   const types      :Id[]= []
+  const scopes     :Id[]= []
   const namespaces :Id[]= []
   const constants  :Id[]= []
+  const procedures :Id[]= []
+  const section    = module_Procedures[atf_module(ast, module).path.replace(header_Atf, "")]
   let current = atf_module(ast, module).body
   while (current !== undefined) {
     const statement = atf_statement(ast, current)
-    if ("type" in statement) types.push(current)
+    if ("procedure" in statement && section !== undefined) procedures.push(current)
+    else if ("type" in statement) types.push(current)
     else if ("variable" in statement) constants.push(current)
-    else if (module_namespace(ast, module, current)) namespaces.push(current)
+    else if ("import" in statement || "alias" in statement) submodules.push(current)
+    else if (module_namespace(ast, module, current)) (module_function(ast, module, current) ? namespaces : scopes).push(current)
     else others.push(current)
     current = (Object.values(statement)[0] as { next ?:Id }).next
   }
   return [
     { name: "", statements: others },
-    { name: module_Sections.types, statements: types },
+    { name: module_Sections.submodules, statements: submodules },
+    { name: module_Sections.types, statements: [...types, ...scopes] },
     { name: module_Sections.functions, statements: namespaces },
+    { name: section ?? "", statements: procedures },
     { name: module_Sections.constants, statements: constants },
   ]
 }
@@ -206,11 +220,11 @@ export function header_paths (ast :astTF, module :Id) :string[][] {
   })
 }
 //__________________
-export function header_members_unresolved (ast :astTF, module :Id, members :Partial<Record<keyof typeof modules_Paths, modules_Member[]>>) :string[] {
+export function header_members_unresolved (ast :astTF, module :Id, members :Partial<Record<modules_Key, modules_Member[]>>) :string[] {
   const result :string[]= []
   for (const path of header_paths(ast, module)) {
     const name = path[1] ?? ""
-    const key  = modules_Renamed[name] ?? (name in modules_Paths ? name as keyof typeof modules_Paths : undefined)
+    const key  = modules_Renamed[name] ?? (name in modules_Paths ? name as modules_Key : undefined)
     if (key === undefined || path.length < 3) continue
     const rest     = path.slice(2)
     const declared = members[key] ?? []
@@ -225,7 +239,7 @@ export function header_members_unresolved (ast :astTF, module :Id, members :Part
 //__________________
 export function module_header (ast :astTF, module :Id, registry :header_Registry) :string[] {
   const { imports, unresolved, own } = header_imports(ast, module, registry, [])
-  const aliases = own.map((name) => header_alias(ast, module, name, name in modules_Paths
+  const aliases = own.map((name) => header_alias(ast, module, name, modules_path(name) === atf_module(ast, module).path
     ? atf_add_expression_identifier(ast, module, header_This)
     : atf_add_expression_affix_dot(ast, module, [header_This, name]), false))
   const header = [header_comment(ast, module, header_License)]

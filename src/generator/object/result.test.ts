@@ -50,7 +50,7 @@ describe("mvulkan.generator.object | result", () => {
     expect(code).toContain("return E")
   })
 
-  it("must add the helpers to the result type of a module, and to no other type", () => {
+  it("must add the helpers only to the result type", () => {
     const { ast, module } = enum_create()
     const other = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "Gizmo"), keyword: atf_add_identifier(ast, module, "enum") } }) } })
     ;(atf_statement(ast, atf_module(ast, module).body as Id).type as { next ?:Id }).next = other
@@ -60,7 +60,7 @@ describe("mvulkan.generator.object | result", () => {
     expect(code.indexOf("proc ok")).toBeLessThan(code.indexOf("type Gizmo"))
   })
 
-  it("must add the ok and check procedures to the enum of the result after its values", () => {
+  it("must add ok and check after the enum values", () => {
     const { ast, module, statement } = enum_create()
     result_helpers(ast, module, statement)
     const code = tests_rendered(ast) ?? ""

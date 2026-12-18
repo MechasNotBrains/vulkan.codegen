@@ -117,7 +117,7 @@ describe("mvulkan.generator.object | create", () => {
     expect(ast.data.modules.map((module) => module.path)).toEqual(["instance.atf"])
   })
 
-  it("must copy every command whose object is the instance, and no other, into the C namespace", () => {
+  it("must copy only the instance commands into the C namespace", () => {
     const ast   = object_create(spec_create(), Tags, instance_Config)
     const names = commands(ast).map((id) => name(ast, 0, ast.data.procedures[id]?.name))
     expect(names).toEqual(["vkCreateInstance", "vkDestroyInstance"])
@@ -184,7 +184,7 @@ describe("mvulkan.generator.object | create", () => {
     }
   })
 
-  it("must leave out the spec pragmas of every copied declaration after filtering by the generator pragmas", () => {
+  it("must drop the spec pragmas", () => {
     const spec = spec_create()
     for (const procedure of spec.data.procedures) procedure.pragmas = atf_add_pragma_key(spec, 1, "successcodes")
     const handle = spec.data.types.find((entry) => "object" in entry)?.object as { pragmas ?:Id }
@@ -199,12 +199,23 @@ describe("mvulkan.generator.object | create", () => {
     expect(type.pragmas).toBeUndefined()
   })
 
-  it("must alias each type of the object inside its type, under its remapped name, from the module", () => {
+  it("must keep the inline pragma", () => {
+    const spec = spec_create()
+    for (const procedure of spec.data.procedures) procedure.pragmas = atf_add_pragma_key(spec, 1, "inline")
+    const ast = object_create(spec, Tags, instance_Config)
+    atf_pragma_filter(ast, object_Pragmas)
+    for (const id of commands(ast)) {
+      const first = ast.data.procedures[id]?.pragmas as Id | undefined
+      expect(first === undefined ? null : atf_pragma_find(ast, 0, first, "inline")).not.toBeNull()
+    }
+  })
+
+  it("must alias each object type inside its type", () => {
     const ast = object_create(spec_create(), Tags, instance_Config)
     expect(members(ast).slice(0, 3)).toEqual(["Flag=vk.instance.Flag", "Flags=vk.instance.Flags", "create_args=vk.instance.create_args"])
   })
 
-  it("must declare the function pointer type of every command member inside the Fn namespace of its own section, named after its member path", () => {
+  it("must put each command's function pointer in the Fn section", () => {
     const code = tests_rendered(object_create(spec_create(["vkGetInstanceProcAddr"], ["PFN_vkCreateInstance", "PFN_vkGetInstanceProcAddr", "PFN_vkCreateDevice"]), Tags, instance_Config))
     expect(code).toContain(
       "#_______________________________________\n" +
@@ -217,7 +228,7 @@ describe("mvulkan.generator.object | create", () => {
     expect(code).not.toContain("type CreateDevice")
   })
 
-  it("must leave out a function pointer type whose command is not one of the commands of the object", () => {
+  it("must skip function pointers of other commands", () => {
     const code = tests_rendered(object_create(spec_create(["vkGetInstanceProcAddr"], ["PFN_vkGetInstanceProcAddr", "PFN_vkGetInstanceProcAddrKHR"]), Tags, instance_Config))
     expect(code.split("type ProcGet").length - 1).toBe(1)
   })
@@ -227,7 +238,7 @@ describe("mvulkan.generator.object | create", () => {
     expect(members(ast)).toContain("Fn=vk.instance.Fn")
   })
 
-  it("must separate each type of the subtypes section from the type before it", () => {
+  it("must separate the subtypes from each other", () => {
     expect(tests_rendered(object_create(spec_create(), Tags, instance_Config))).toContain(
       "type Flag {.backing:i32.}= enum\n" +
       "  enumerate_portability = 0\n" +
@@ -242,7 +253,7 @@ describe("mvulkan.generator.object | create", () => {
     expect(tests_rendered(object_create(spec_create(), Tags, instance_Config))).toContain("type Flag {.backing:i32.}= enum\n")
   })
 
-  it("must declare the types of the object under their own section after the type", () => {
+  it("must put the object types in their own section after the type", () => {
     expect(tests_rendered(object_create(spec_create(), Tags, instance_Config))).toContain(
       "#_______________________________________\n" +
       "# @section Subtypes\n" +
@@ -251,7 +262,7 @@ describe("mvulkan.generator.object | create", () => {
     )
   })
 
-  it("must declare the flag bits of the object as an enum of bit positions, without the prefix and suffix of their names", () => {
+  it("must declare flag bits as an enum of bit positions", () => {
     const ast    = object_create(spec_create(), Tags, instance_Config)
     const flag   = ast.data.types.find((entry) => "object" in entry && name(ast, 0, (entry.object as { name :Identifier }).name) === "Flag")
     const fields = chain(ast, (flag?.object as { fields :Id }).fields).map((id) => {
@@ -262,12 +273,12 @@ describe("mvulkan.generator.object | create", () => {
     expect(fields).toEqual(["enumerate_portability=0"])
   })
 
-  it("must declare the flags of the object as the Flags32 generic of its flag bits", () => {
+  it("must declare flags as Flags32 of the flag bits", () => {
     const ast   = object_create(spec_create(), Tags, instance_Config)
     expect(flags_target(ast)).toBe("vk.Flags32[Flag]")
   })
 
-  it("must declare the flags of a 64-bit mask as the Flags64 generic of its flag bits", () => {
+  it("must declare 64-bit flags as Flags64", () => {
     const spec  = spec_create()
     const mask  = spec.data.types.find((entry) => "alias" in entry && name(spec, 2, (entry.alias as { name :Identifier }).name) === "VkInstanceCreateFlags")
     ;(mask?.alias as { pragmas ?:Id }).pragmas = atf_add_pragma_key(spec, 2, "bitwidth")
@@ -275,16 +286,16 @@ describe("mvulkan.generator.object | create", () => {
     expect(flags_target(ast)).toBe("vk.Flags64[Flag]")
   })
 
-  it("must name the member of a command whose object is the object of the config after its verb", () => {
+  it("must name a member after its verb", () => {
     expect(object_member(instance_Config, names_path("vkCreateInstance", Tags))).toEqual(["create"])
   })
 
-  it("must name the member of a command whose object starts with the object of the config after the rest of its object and its verb", () => {
+  it("must name a member after the rest of its object and its verb", () => {
     expect(object_member(instance_Config, names_path("vkEnumerateInstanceLayerProperties", Tags))).toEqual(["properties", "layer", "enumerate"])
     expect(object_member(instance_Config, names_path("vkGetInstanceProcAddr", Tags))).toEqual(["proc", "get"])
   })
 
-  it("must declare the members of a longer path inside nested namespaces, in the type and in the module, sharing their common words", () => {
+  it("must nest longer member paths in namespaces", () => {
     const code = tests_rendered(object_create(spec_create(["vkEnumerateInstanceExtensionProperties", "vkEnumerateInstanceLayerProperties"]), Tags, instance_Config))
     expect(code).toContain(
       "  namespace properties:\n" +
@@ -309,7 +320,7 @@ describe("mvulkan.generator.object | create", () => {
     expect(object_category(["properties", "layer", "enumerate"])).toBe("Access Helpers")
   })
 
-  it("must categorize a member whose verb has no category as process", () => {
+  it("must categorize a verb without a category as process", () => {
     expect(object_category(["submit"])).toBe("Process")
   })
 
@@ -335,13 +346,13 @@ describe("mvulkan.generator.object | create", () => {
     expect(tests_rendered(object_create(spec_create(), Tags, instance_Config))).toContain("\n  _\n  # Subtypes\n  alias Flag = vk.instance.Flag\n")
   })
 
-  it("must label the member aliases of the type with the category of their verb", () => {
+  it("must label member aliases with their verb category", () => {
     const code = tests_rendered(object_create(spec_create(["vkGetInstanceProcAddr"]), Tags, instance_Config))
     expect(code).toContain("\n  # Create/Destroy\n  alias create = C.vkCreateInstance\n  alias destroy = C.vkDestroyInstance\n")
     expect(code).toContain("\n  # Access Helpers\n  namespace proc:\n")
   })
 
-  it("must not name a member for a command whose object does not start with the object of the config", () => {
+  it("must not name a member for another object's command", () => {
     expect(object_member(instance_Config, names_path("vkCreateDevice", Tags))).toBeNull()
     expect(object_member(instance_Config, names_path("vkEnumeratePhysicalDevices", Tags))).toBeNull()
   })
