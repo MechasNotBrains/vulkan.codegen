@@ -12,7 +12,7 @@ import {
   atf_add_pragma, atf_add_expression_literal, atf_add_expression_type, atf_source,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { object_create, object_Pragmas, object_member, object_category } from "./create"
+import { object_create, object_Pragmas, object_member, object_member_unique, object_category, object_handle, object_declare } from "./create"
 import { names_path } from "../names"
 import { tests_rendered } from "../tests"
 import { instance_Config } from "./instance"
@@ -111,6 +111,41 @@ function flags_target (ast :astTF) :string {
 //______________________________________
 // @section Instance: Build
 //____________________________
+describe("mvulkan.generator.object | handle", () => {
+  function procedure_create (ast :astTF, first :string | null) :Id {
+    const module   = atf_add_module(ast, { path: "test.atf", source: "" })
+    const argument = first === null ? undefined : atf_add_binding(ast, { name: atf_add_identifier(ast, module, "gizmo"), dataType: atf_add_expression_type(ast, atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, first) } })) })
+    return atf_add_procedure(ast, { name: atf_add_identifier(ast, module, "vkSpin"), arguments: argument, impure: true })
+  }
+
+  it("must give the handle of a command, which is the type of its first argument", () => {
+    const ast = atf_create()
+    expect(object_handle(ast, 0, procedure_create(ast, "VkPhysicalDevice"))).toBe("VkPhysicalDevice")
+  })
+
+  it("must give no handle for a command without arguments", () => {
+    const ast = atf_create()
+    expect(object_handle(ast, 0, procedure_create(ast, null))).toBeNull()
+  })
+})
+
+
+describe("mvulkan.generator.object | declare", () => {
+  it("must add the declared types after the object", () => {
+    const target = atf_create()
+    const module = atf_add_module(target, { path: "gizmo.atf", source: "" })
+    atf_module(target, module).body = atf_add_statement(target, { variable: { id: atf_add_binding(target, { name: atf_add_identifier(target, module, "spin") }) } })
+    const declared = atf_create()
+    const source   = atf_add_module(declared, { path: "gizmo.atf", source: "" })
+    atf_module(declared, source).body = atf_statement_chain(declared, ["turn", "wobble"].map((value) => atf_add_statement(declared, { variable: { id: atf_add_binding(declared, { name: atf_add_identifier(declared, source, value) }) } })))
+    object_declare(target, declared)
+    const code = tests_rendered(target)
+    expect(code.indexOf("spin")).toBeLessThan(code.indexOf("turn"))
+    expect(code.indexOf("turn")).toBeLessThan(code.indexOf("wobble"))
+  })
+})
+
+
 describe("mvulkan.generator.object | create", () => {
   it("must create the module of the object in a new ast", () => {
     const ast = object_create(spec_create(), Tags, instance_Config)
@@ -212,6 +247,21 @@ describe("mvulkan.generator.object | create", () => {
       const first = ast.data.procedures[id]?.pragmas as Id | undefined
       expect(first === undefined ? null : atf_pragma_find(ast, 0, first, "inline")).not.toBeNull()
     }
+  })
+
+  it("must skip the member of a command that is an alias of another command", () => {
+    const spec  = spec_create(["vkCreateInstanceKHR"])
+    const alias = spec.data.procedures.find((procedure) => name(spec, 1, procedure.name) === "vkCreateInstanceKHR")
+    if (alias !== undefined) alias.pragmas = atf_add_pragma(spec, { key: atf_add_expression_identifier(spec, 1, "alias"), value: atf_add_expression_identifier(spec, 1, "vkCreateInstance") })
+    const code = tests_rendered(object_create(spec, Tags, instance_Config))
+    expect(code).toContain("alias create = C.vkCreateInstance\n")
+    expect(code).not.toContain("C.vkCreateInstanceKHR\n")
+  })
+
+  it("must keep the vendor tag of a command whose member name is taken", () => {
+    const code = tests_rendered(object_create(spec_create(["vkCreateInstanceKHR"]), Tags, instance_Config))
+    expect(code).toContain("alias create = C.vkCreateInstance\n")
+    expect(code).toContain("alias create_khr = C.vkCreateInstanceKHR\n")
   })
 
   it("must alias each object type inside its type", () => {
@@ -322,6 +372,18 @@ describe("mvulkan.generator.object | create", () => {
     expect(object_category(["destroy"])).toBe("Create/Destroy")
     expect(object_category(["proc", "get"])).toBe("Access Helpers")
     expect(object_category(["properties", "layer", "enumerate"])).toBe("Access Helpers")
+  })
+
+  it("must keep a member name that is not taken", () => {
+    expect(object_member_unique([{ name: ["destroy"] }], ["create"], "KHR")).toEqual(["create"])
+  })
+
+  it("must add the vendor tag to a member name that is taken", () => {
+    expect(object_member_unique([{ name: ["surface", "get2"] }], ["surface", "get2"], "EXT")).toEqual(["surface", "get2_ext"])
+  })
+
+  it("must categorize a numbered verb like the verb", () => {
+    expect(object_category(["surface", "capabilities", "get2"])).toBe("Access Helpers")
   })
 
   it("must categorize a verb without a category as process", () => {

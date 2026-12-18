@@ -109,14 +109,34 @@ describe("mvulkan.generator | run", () => {
   it("generates the logical device and queue files in the device folder", () => {
     expect(readFileSync(minim("device/logical.atf"), "utf8")).toContain("type Logical {.backing:usize.}= enum\n")
     expect(readFileSync(minim("device/queue.atf"), "utf8")).toContain("type Queue {.backing:usize.}= enum\n")
-    expect(readFileSync(minim("device/logical.atf"), "utf8")).not.toContain("create_args")
   })
 
-  it("imports the logical device and queue into the device module", () => {
+  it("generates the physical device file with its handle", () => {
+    expect(readFileSync(minim("device/physical.atf"), "utf8")).toContain("type Physical {.backing:usize.}= enum\n")
+  })
+
+  it("generates the physical device commands", () => {
+    const code = readFileSync(minim("device/physical.atf"), "utf8")
+    expect(code).toContain("proc vkEnumeratePhysicalDevices (")
+    expect(code).toContain("proc vkGetPhysicalDeviceProperties (")
+    expect(code).toContain("proc vkEnumerateDeviceExtensionProperties (")
+  })
+
+  it("generates the physical device types", () => {
+    expect(readFileSync(minim("device/physical.atf"), "utf8")).toContain("type Properties {.extern.}= object\n")
+  })
+
+  it("generates the queue types", () => {
+    const code = readFileSync(minim("device/queue.atf"), "utf8")
+    expect(code).toContain("namespace family:\n  type Properties {.extern.}= object\n")
+    expect(code).toContain("type Flags = vk.Flags32[vk.device.queue.Flag]\n")
+  })
+
+  it("imports the physical device, logical device and queue into the device module", () => {
     const code = readFileSync(minim(modules_Paths.device), "utf8")
     expect(code).toContain("import ./device/logical\n")
     expect(code).toContain("alias Logical = logical.Logical\n")
-    expect(code).not.toContain("import ./device/physical\n")
+    expect(code).toContain("import ./device/physical\n")
   })
 
   it("generates the command module with the command buffer handle", () => {

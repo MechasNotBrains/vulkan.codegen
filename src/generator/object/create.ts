@@ -3,13 +3,15 @@
 //:___________________________________________________________________________
 // @deps astTF
 import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
+import { Id_none } from "@heysokam/astTF"
 import {
   atf_create, atf_add_module, atf_add_identifier, atf_add_alias, atf_add_statement, atf_add_expression_affix_dot,
-  atf_add_expression_namespace, atf_add_pragma_key, atf_pragma, atf_add_depth, atf_statement_depth_set,
+  atf_add_expression_namespace, atf_add_pragma_key, atf_pragma, atf_pragma_find, atf_add_depth, atf_statement_depth_set,
   atf_statement_chain, atf_copy_statement, atf_source, atf_statement, atf_type, atf_procedure, atf_module,
+  atf_binding, atf_expression_type, atf_statement_next,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { names_path, names_Members, names_Subject, names_Function } from "../names"
+import { names_path, names_Members, names_Subject, names_Function, names_Number } from "../names"
 import { header_label, module_sections, module_Sections, type module_Group } from "./header"
 import { flags_create, flags_Flags } from "../types/flags"
 
@@ -26,6 +28,7 @@ export type object_Config = {
 //__________________
 export const object_Namespace = "C"
 export const object_Extern    = "extern"
+export const object_Aliased   = "alias"
 export const object_Pragmas   = [object_Extern, "nullable", "many", "inline", "sentinel"]
 //__________________
 export const object_Sections  = { commands: "C Functions", aliases: "Aliases" }
@@ -39,7 +42,7 @@ export const object_Categories :Record<string, string>= {
 }
 //__________________
 export function object_category (member :string[]) :string {
-  return object_Categories[member[member.length - 1] ?? ""] ?? object_Process
+  return object_Categories[(member[member.length - 1] ?? "").replace(names_Number, "")] ?? object_Process
 }
 
 
@@ -54,11 +57,34 @@ export function object_name (ast :astTF, module :Id, identifier :unknown) :strin
   return atf_source(ast, module, (identifier as Identifier).location as Location)
 }
 //__________________
+export function object_declare (target :astTF, declared :astTF) :void {
+  const statements :Id[]= []
+  for (let current = atf_module(target, 0).body; current !== undefined; current = atf_statement_next(target, current)) statements.push(current)
+  for (let current = atf_module(declared, 0).body; current !== undefined; current = atf_statement_next(declared, current)) statements.push(atf_copy_statement(declared, 0, target, 0, current))
+  if (statements.length > 0) atf_module(target, 0).body = atf_statement_chain(target, statements)
+}
+//__________________
+export function object_handle (ast :astTF, module :Id, procedure :Id) :string | null {
+  const first = atf_procedure(ast, procedure).arguments as Id | undefined
+  if (first === undefined) return null
+  const dataType = atf_binding(ast, first).dataType
+  if (dataType === undefined) return null
+  const entry = atf_expression_type(ast, dataType)
+  if (!("primitive" in entry)) return null
+  return object_name(ast, module, entry.primitive.name)
+}
+//__________________
 export function object_member (config :object_Config, path :{ object :string[], verb :string[] }) :string[] | null {
   if (path.verb.length === 0) return null
   if (path.object.length < config.object.length) return null
   if (!config.object.every((word, index) => word === path.object[index])) return null
   return [...path.object.slice(config.object.length), ...path.verb]
+}
+//__________________
+export function object_member_unique (members :{ name :string[] }[], member :string[], vendor :string | null) :string[] {
+  const taken = members.some((other) => other.name.join(".") === member.join("."))
+  if (!taken || vendor === null) return member
+  return [...member.slice(0, -1), member[member.length - 1] + "_" + vendor.toLowerCase()]
 }
 //__________________
 export function object_pointer (spec :astTF, module :Id, type :Id, tags :string[], config :object_Config) :{ name :string, command :string } | null {
@@ -94,7 +120,7 @@ export function object_aliases (ast :astTF, module :Id, members :object_Alias[],
     result.push(atf_add_statement(ast, { expression: { id: namespace } }))
   }
   if (!nested) return result
-  const depth = atf_add_depth(ast, { line: 0, column: 0, indent: indent - 1, scope: Number.MAX_SAFE_INTEGER })
+  const depth = atf_add_depth(ast, { line: 0, column: 0, indent: indent - 1, scope: Id_none })
   for (const id of result) atf_statement_depth_set(ast, id, depth)
   return result
 }
@@ -131,7 +157,8 @@ export function object_create (spec :astTF, tags :string[], config :object_Confi
           atf_pragma(result, extern).next = procedure.pragmas
           procedure.pragmas = extern
           commands.push(command)
-          members.push({ name: member, target: name })
+          const aliased = atf_pragma_find(spec, source, atf_procedure(spec, (statement.procedure as { id :Id }).id).pragmas, object_Aliased) !== null
+          if (!aliased) members.push({ name: object_member_unique(members, member, names_path(name, tags).vendor), target: name })
         }
       }
       if ("type" in statement) {

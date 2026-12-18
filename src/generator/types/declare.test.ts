@@ -289,27 +289,6 @@ describe("mvulkan.generator.types | declare", () => {
     expect(tests_rendered(ast)).toContain(object_Subtypes + "\n  alias Flag = vk.application.kind.Flag\n")
   })
 
-  it("must only declare the listed types of a limited module", () => {
-    const spec   = atf_create()
-    const module = atf_add_module(spec, { path: "vulkan/structs.atf", source: "" })
-    const type   = (name :string) => atf_add_statement(spec, { type: { id: atf_add_type(spec, { object: { name: atf_add_identifier(spec, module, name), keyword: atf_add_identifier(spec, module, "struct") } }) } })
-    atf_module(spec, module).body = atf_statement_chain(spec, [type("VkApplicationSpin"), type("VkGizmoInfo")])
-    const code = tests_rendered(declare_module(spec, ["VkGizmoInfo"], "application", Tags, new Map(), [], true))
-    expect(code).toContain("type GizmoInfo ")
-    expect(code).not.toContain("type Spin ")
-  })
-
-  it("must declare no function pointers in a limited module", () => {
-    const spec   = spec_create()
-    const module = atf_add_module(spec, { path: functions_Spec, source: "" })
-    atf_module(spec, module).body = atf_add_statement(spec, { type: { id: atf_add_type(spec, { procedure: {
-      id       : atf_add_procedure(spec, { name: atf_add_identifier(spec, module, "PFN_vkApplicationSpinFunction"), impure: true }),
-      mutable  : false,
-      optional : false,
-    } }) } })
-    const owners = new Map([["PFN_vkApplicationSpinFunction", ["vk", "application"]]])
-    expect(tests_rendered(declare_module(spec, ["VkGizmoInfo"], "application", Tags, owners, [], true))).not.toContain("namespace Fn")
-  })
 
   it("must declare nothing for flags without a spec alias", () => {
     const result = atf_create()

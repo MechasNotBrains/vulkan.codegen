@@ -124,6 +124,13 @@ describe("mvulkan.generator.object | header path", () => {
     object_header(ast, module, "VkPhysicalDevice", [], modules_registry({}))
     expect(tests_rendered(ast)).toContain("  from ../types import Flags32\n")
   })
+
+  it("must put the aliases of a nested handle inside its namespace", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "device/physical.atf", source: "" })
+    object_header(ast, module, "VkPhysicalDevice", [], modules_registry({}))
+    expect(tests_rendered(ast)).toContain("  namespace device:\n    alias physical = This\n    alias Physical = This.Physical\n")
+  })
 })
 
 

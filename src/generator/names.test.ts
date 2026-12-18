@@ -13,8 +13,8 @@ import {
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import {
-  names_path, names_type, names_handles, names_commands, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
-  names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_define, names_Arguments, names_enum_values, names_structures, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values, names_Phrases, names_Types, names_Namespaces,
+  names_path, names_type, names_parent, names_words, names_handles, names_commands, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
+  names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_define, names_Arguments, names_enum_values, names_structures, names_Paths, names_platforms, names_Presentation, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values, names_Phrases, names_Types, names_Namespaces,
 } from "./names"
 import { tests_rendered } from "./tests"
 import { modules_Owners } from "./modules"
@@ -609,6 +609,48 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_path("vkCreateInstance", Tags)).toEqual({ subject: ["vk"], object: ["instance"], verb: ["create"], vendor: null })
   })
 
+  it("uses the paths table path of a command", () => {
+    names_Paths.vkSpinGizmo = { object: ["gizmo", "turn"], verb: ["spin"] }
+    const path = names_path("vkSpinGizmo", Tags)
+    delete names_Paths.vkSpinGizmo
+    expect(path).toEqual({ subject: ["vk"], object: ["gizmo", "turn"], verb: ["spin"], vendor: null })
+  })
+
+  it("moves the number of the last object word to the verb", () => {
+    const path = names_path("vkGetPhysicalDeviceSurfaceCapabilities2KHR", Tags)
+    expect(path.object).toEqual(["device", "physical", "surface", "capabilities"])
+    expect(path.verb).toEqual(["get2"])
+  })
+
+  it("keeps the number of the last word of a type", () => {
+    expect(names_path("VkPhysicalDeviceFeatures2", Tags).object).toEqual(["device", "physical", "features2"])
+  })
+
+  it("keeps presentationSupport as one name", () => {
+    expect(names_path("vkGetPhysicalDeviceXlibPresentationSupportKHR", Tags).object).toContain("presentationSupport")
+  })
+
+  it("puts the platform after presentationSupport", () => {
+    names_Qualifiers[names_Presentation] = ["xlib"]
+    const path = names_path("vkGetPhysicalDeviceXlibPresentationSupportKHR", Tags)
+    delete names_Qualifiers[names_Presentation]
+    expect(path.object).toEqual(["device", "physical", "presentationSupport", "xlib"])
+    expect(path.verb).toEqual(["get"])
+  })
+
+  it("lists the platforms of the spec", () => {
+    const spec = atf_create()
+    atf_add_module(spec, { path: "vulkan/platform/xlib.atf", source: "" })
+    atf_add_module(spec, { path: "vulkan/commands.atf", source: "" })
+    atf_add_module(spec, { path: "vulkan/platform/wayland.atf", source: "" })
+    expect(names_platforms(spec)).toEqual(["xlib", "wayland"])
+  })
+
+  it("places the physical device enumerate commands on the physical device", () => {
+    expect(names_path("vkEnumeratePhysicalDevices", Tags).object).toEqual(["device", "physical"])
+    expect(names_path("vkEnumerateDeviceExtensionProperties", Tags).object).toEqual(["device", "physical", "properties", "extension"])
+  })
+
   it("moves a qualifier after its object", () => {
     expect(names_path("vkGetPhysicalDeviceProperties", Tags).object).toEqual(["device", "physical", "properties"])
   })
@@ -650,7 +692,7 @@ describe("mvulkan.generator.names | path", () => {
   })
 
   it("only makes namespaces from the namespaces table, and joins the other words", () => {
-    expect(names_type("VkPhysicalDeviceShaderEarlyAndLateFragmentTestsFeaturesAMD", ["AMD"])).toEqual(["vk", "device", "physical", "ShaderEarlyAndLateFragmentTestsFeatures"])
+    expect(names_type("VkApplicationShaderEarlyAndLateFragmentTestsKindAMD", ["AMD"])).toEqual(["vk", "application", "ShaderEarlyAndLateFragmentTestsKind"])
   })
 
   it("only makes a namespace at the level the table gives", () => {
@@ -660,6 +702,47 @@ describe("mvulkan.generator.names | path", () => {
     delete names_Namespaces["vk.application"]
     expect(placed).toEqual(["vk", "application", "spin", "TurnKind"])
     expect(other).toEqual(["vk", "application", "TurnSpinKind"])
+  })
+
+  it("keeps the verb of a type name in its place", () => {
+    expect(names_type("VkCommandPoolResetFlagBits", Tags)).toEqual(["vk", "command", "pool", "ResetFlag"])
+    expect(names_type("VkCommandPoolResetFlags", Tags)).toEqual(["vk", "command", "pool", "ResetFlags"])
+    expect(names_type("VkCommandBufferBeginInfo", Tags)).toEqual(["vk", "command", "buffer", "BeginInfo"])
+  })
+
+  it("finds the module that a submodule belongs to", () => {
+    expect(names_parent("queue")).toBe("device")
+  })
+
+  it("finds no parent for a word that is not a submodule", () => {
+    expect(names_parent("surface")).toBeNull()
+  })
+
+  it("puts a type that starts with a device submodule inside that submodule", () => {
+    expect(names_type("VkQueueFlags", Tags)).toEqual(["vk", "device", "queue", "Flags"])
+  })
+
+  it("splits an acronym from the word after it", () => {
+    expect(names_words("VkQueueFamilyDataGraphTOSAPropertiesARM")).toEqual(["queue", "family", "data", "graph", "tosa", "properties", "arm"])
+  })
+
+  it("puts a numbered properties type in the properties namespace, keeping the number", () => {
+    expect(names_type("VkQueueFamilyCheckpointProperties2NV", ["NV"])).toEqual(["vk", "device", "queue", "family", "properties", "Checkpoint2"])
+  })
+
+  it("puts the queue family types in the family namespace of the queue", () => {
+    expect(names_type("VkQueueFamilyProperties", Tags)).toEqual(["vk", "device", "queue", "family", "Properties"])
+    expect(names_type("VkQueueFamilyGlobalPriorityProperties", Tags)).toEqual(["vk", "device", "queue", "family", "properties", "GlobalPriority"])
+  })
+
+  it("puts a physical device features or properties type in its namespace", () => {
+    expect(names_type("VkPhysicalDeviceShaderCoreFeaturesAMD", Tags)).toEqual(["vk", "device", "physical", "features", "ShaderCore"])
+    expect(names_type("VkPhysicalDeviceMemoryProperties", Tags)).toEqual(["vk", "device", "physical", "properties", "Memory"])
+  })
+
+  it("keeps the physical device features and properties types themselves", () => {
+    expect(names_type("VkPhysicalDeviceFeatures", Tags)).toEqual(["vk", "device", "physical", "Features"])
+    expect(names_type("VkPhysicalDeviceProperties", Tags)).toEqual(["vk", "device", "physical", "Properties"])
   })
 
   it("names the flag bits type of an object as the Flag of that object", () => {

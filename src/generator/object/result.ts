@@ -3,6 +3,7 @@
 //:___________________________________________________________________________
 // @deps astTF
 import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
+import { Id_none } from "@heysokam/astTF"
 import {
   atf_add_statement, atf_add_procedure, atf_add_binding, atf_add_identifier, atf_add_expression, atf_add_expression_identifier,
   atf_add_expression_affix, atf_add_expression_affix_dot, atf_add_expression_keyword,
@@ -27,7 +28,7 @@ export const result_Check    = { name: "check", error: "E", errors: "anyerror", 
 // @section Result: Helpers
 //____________________________
 export function result_depth (ast :astTF, id :Id, indent :number) :Id {
-  atf_statement_depth_set(ast, id, atf_add_depth(ast, { line: 0, column: 0, indent, scope: Number.MAX_SAFE_INTEGER }))
+  atf_statement_depth_set(ast, id, atf_add_depth(ast, { line: 0, column: 0, indent, scope: Id_none }))
   return id
 }
 //__________________

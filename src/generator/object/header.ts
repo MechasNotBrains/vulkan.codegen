@@ -3,11 +3,12 @@
 //:___________________________________________________________________________
 // @deps astTF
 import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
+import { Id_none } from "@heysokam/astTF"
 import {
   atf_add_expression, atf_add_expression_identifier, atf_add_expression_affix_dot, atf_add_expression_namespace,
   atf_add_identifier, atf_add_name, atf_add_alias, atf_add_statement, atf_add_pragma_key, atf_add_comment,
   atf_add_format, atf_statement, atf_comment, atf_walk, atf_type, atf_source,
-  atf_statement_chain, atf_expression, atf_module,
+  atf_statement_chain, atf_expression, atf_module, atf_add_depth, atf_statement_depth_set,
 } from "@heysokam/astTF/helpers"
 // @deps std
 import { relative, dirname } from "node:path"
@@ -259,7 +260,13 @@ export function object_header (ast :astTF, module :Id, handle :string, tags :str
     header_alias(ast, module, lower, atf_add_expression_identifier(ast, module, header_This), false),
     header_alias(ast, module, type, atf_add_expression_affix_dot(ast, module, [header_This, type]), false),
   ]
-  for (const name of [...namespaces].reverse()) inner = [header_namespace(ast, module, name, inner, false)]
+  let level = namespaces.length
+  for (const name of [...namespaces].reverse()) {
+    const depth = atf_add_depth(ast, { line: 0, column: 0, indent: level, scope: Id_none })
+    for (const id of inner) atf_statement_depth_set(ast, id, depth)
+    inner = [header_namespace(ast, module, name, inner, false)]
+    level -= 1
+  }
   const local = [lower, type, ...(namespaces.length > 0 ? [namespaces[0] ?? ""] : [])]
   const { imports: import_statements, unresolved } = header_imports(ast, module, registry, local)
   const header            = [

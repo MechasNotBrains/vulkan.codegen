@@ -12,11 +12,12 @@ import { extensions_add } from "./types/extensions"
 import { pointers_convert } from "./types/pointers"
 import { defaults_convert } from "./types/defaults"
 import { lengths_convert } from "./types/lengths"
-import { names_rename, names_owners, names_commands, names_structures } from "./names"
-import { object_create, object_Pragmas } from "./object/create"
+import { names_rename, names_owners, names_commands, names_structures, names_platforms, names_Qualifiers, names_Presentation } from "./names"
+import { object_create, object_declare, object_Pragmas } from "./object/create"
 import { object_header, module_header, module_sections, module_groups, header_members_unresolved } from "./object/header"
 import { modules_registry, modules_members, modules_members_submodules, modules_Paths, modules_Submodules, modules_Separator, type modules_Key } from "./modules"
 import { instance_Config } from "./object/instance"
+import { physical_Config, physical_Key } from "./object/physical"
 import { result_module } from "./object/result"
 import { functions_module, functions_convert } from "./functions"
 import { constants_names, constants_declare } from "./constants"
@@ -98,6 +99,7 @@ export function generator_run (
   const converted = vko_run(python, scripts, output)
   if (converted !== 0) return converted
   const ast = JSON.parse(readFileSync(output, "utf8")) as astTF
+  names_Qualifiers[names_Presentation] = names_platforms(ast)
   const handles = handles_convert(ast)
   nullable_convert(ast)
   types_convert(ast)
@@ -109,22 +111,27 @@ export function generator_run (
   const structures = names_structures(ast, tags)
   const object     = object_create(ast, tags, instance_Config)
   generator_module_convert(object, handles, tags, owners, constants, defines, structures)
+  const physical   = object_create(ast, tags, physical_Config)
+  object_declare(physical, declare_module(ast, [], physical_Key, tags, owners, handles))
+  generator_module_convert(physical, handles, tags, owners, constants, defines, structures)
+  const objects    = { [physical_Key]: physical }
   const functions  = functions_module(ast, tags, owners)
   generator_module_convert(functions, handles, tags, owners, constants, defines, structures)
   const typesAst   = types_module(ast, tags)
   atf_pragma_filter(typesAst, object_Pragmas)
-  const declared   = generator_declare(ast, generator_Declared, tags, owners, handles, constants, defines, structures)
+  const declared   = generator_declare(ast, generator_Declared, tags, owners, handles, constants, defines, structures, objects)
   for (const module of [typesAst, functions, ...Object.values(declared)]) module_sections(module, 0, module_groups(module, 0))
-  const generated  = { types: typesAst, instance: object, functions, ...declared }
+  const generated  = { types: typesAst, instance: object, functions, ...declared, ...objects }
   const registry   = modules_registry(generated)
   const members    = modules_members_submodules(Object.fromEntries(Object.entries(generated).map(([key, module]) => [key, modules_members(module as astTF)])))
   const unresolved = [...new Set([
     ...object_header(object, 0, instance_Config.handle, tags, registry),
+    ...object_header(physical, 0, physical_Config.handle, tags, registry),
     ...[functions, ...Object.values(declared)].flatMap((module) => module_header(module, 0, registry)),
     ...Object.values(generated).flatMap((module) => header_members_unresolved(module, 0, members)),
   ])].sort()
   if (unresolved.length > 0) generator_error("Names that no module declares:", unresolved.join(", "))
-  for (const module of [typesAst, functions, ...Object.values(declared), object]) {
+  for (const module of [typesAst, functions, ...Object.values(declared), object, physical]) {
     const written = generator_module_write(root, output, outdir, module)
     if (written !== 0) return written
   }
@@ -144,16 +151,18 @@ export function generator_declare (
     constants  : Set<string>,
     defines    : Set<string>,
     structures : Map<string, string>,
+    objects    : Partial<Record<modules_Key, astTF>> = {},
   ) :Partial<Record<modules_Key, astTF>> {
   const listed   = generator_expand(generator_Listed)
-  const expanded = [...generator_expand(keys), ...listed]
-  const modules  = Object.fromEntries(expanded.map((key) => [key, declare_module(ast, declare_names(key), key, tags, owners, handles, listed.includes(key))]))
-  for (const key of listed) if (atf_module(modules[key] as astTF, 0).body === undefined) delete modules[key]
+  const expanded = [...generator_expand(keys), ...listed].filter((key) => objects[key] === undefined)
+  const modules  = Object.fromEntries(expanded.map((key) => [key, declare_module(ast, declare_names(key), key, tags, owners, handles)]))
+  for (const key of listed) if (modules[key] !== undefined && atf_module(modules[key] as astTF, 0).body === undefined) delete modules[key]
   const declared = defines_declare(ast, tags, constants_declare(ast, tags, modules))
   for (const module of Object.values(declared)) if (module !== undefined) generator_module_convert(module, handles, tags, owners, constants, defines, structures)
+  const children = { ...declared, ...objects }
   for (const key of expanded) {
     const module = declared[key]
-    if (module !== undefined && modules_Submodules[key] !== undefined) declare_submodules(module, key, declared)
+    if (module !== undefined && modules_Submodules[key] !== undefined) declare_submodules(module, key, children)
   }
   if (declared.result !== undefined) result_module(declared.result)
   if (declared.extensions !== undefined) extensions_add(ast, tags, declared.extensions)

@@ -47,6 +47,20 @@ export const names_Phrases :Record<string, string[]>= {
   "debug utils"           : ["validation", "debug"],
   "message severity"      : ["severity"],
   "message type"          : ["messageType"],
+  "presentation support"  : ["presentationSupport"],
+}
+//__________________
+export const names_Suffixes :Record<string, string[]>= {
+  "vk.device.physical"     : ["features", "properties"],
+  "vk.device.queue.family" : ["properties"],
+}
+export const names_Presentation = "presentationSupport"
+export const names_Platform     = { prefix: "vulkan/platform/", extension: ".atf" }
+export function names_platforms (spec :astTF) :string[] {
+  return spec.data.modules
+    .map((module) => module.path)
+    .filter((path) => path.startsWith(names_Platform.prefix))
+    .map((path) => path.slice(names_Platform.prefix.length, path.length - names_Platform.extension.length))
 }
 //__________________
 export const names_Prefix   = /^(pfn|p+)(?=[A-Z])/
@@ -154,6 +168,7 @@ export const names_Types :Record<string, string[]>= {
   VkObjectType          : ["Object"],
   VkQueue               : ["device", "Queue"],
   VkDevice              : ["device", "Logical"],
+  VkPhysicalDevice      : ["device", "Physical"],
   VkCommandBuffer       : ["command", "Buffer"],
   VkResult              : ["Result"],
   VkAllocationCallbacks : ["Allocator"],
@@ -173,7 +188,7 @@ export const names_Functions :Record<string, string>= {
 // @section Names: Words
 //____________________________
 export function names_words (name :string) :string[] {
-  return name.replace(/^(vk|Vk|VK_)/, "").split(/_|(?<=[a-z0-9])(?=[A-Z])/).filter((word) => word.length > 0).map((word) => word.toLowerCase())
+  return name.replace(/^(vk|Vk|VK_)/, "").split(/_|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter((word) => word.length > 0).map((word) => word.toLowerCase())
 }
 
 
@@ -181,6 +196,10 @@ export function names_words (name :string) :string[] {
 // @section Names: Path
 //____________________________
 export type names_Path = { subject :string[], object :string[], verb :string[], vendor :string | null }
+export const names_Paths :Record<string, { object :string[], verb :string[] }>= {
+  vkEnumeratePhysicalDevices           : { object: ["device", "physical"], verb: ["enumerate"] },
+  vkEnumerateDeviceExtensionProperties : { object: ["device", "physical", "properties", "extension"], verb: ["enumerate"] },
+}
 //__________________
 export function names_vendor (name :string, tags :string[]) :string | null {
   return tags.filter((tag) => name.endsWith(tag)).sort((left, right) => right.length - left.length)[0] ?? null
@@ -260,12 +279,15 @@ export function names_remap (words :string[]) :string[] {
 }
 //__________________
 export function names_path (
-    name : string,
-    tags : string[],
+    name  : string,
+    tags  : string[],
+    verbs : boolean = true,
   ) :names_Path {
   const vendor = names_vendor(name, tags)
+  const listed = names_Paths[name]
+  if (listed !== undefined) return { subject: [names_Subject], object: [...listed.object], verb: [...listed.verb], vendor }
   const words  = names_remap(names_words(vendor === null ? name : name.slice(0, name.length - vendor.length)))
-  const found  = words.findIndex((word) => names_Verbs.includes(word))
+  const found  = verbs ? words.findIndex((word) => names_Verbs.includes(word)) : -1
   const verb   = found < 0 ? undefined : words.splice(found, 1)[0]
   const result :string[]= []
   let index = 0
@@ -282,8 +304,14 @@ export function names_path (
     if (implied !== undefined) result.push(implied)
     index += 1
   }
-  return { subject: [names_Subject], object: result, verb: verb === undefined ? [] : [verb], vendor }
+  if (verb === undefined) return { subject: [names_Subject], object: result, verb: [], vendor }
+  const last   = result[result.length - 1] ?? ""
+  const number = last.match(names_Number)?.[0] ?? ""
+  if (number.length > 0) result[result.length - 1] = last.slice(0, last.length - number.length)
+  return { subject: [names_Subject], object: result, verb: [verb + number], vendor }
 }
+//__________________
+export const names_Number = /[0-9]+$/
 
 
 //______________________________________
@@ -293,6 +321,8 @@ export const names_Namespaces :Record<string, string[]>= {
   "vk.validation"       : ["debug"],
   "vk.validation.debug" : ["severity", "messageType"],
   "vk.allocator"        : ["system", "internal"],
+  "vk.device.queue"     : ["family"],
+  "vk.command"          : ["pool", "buffer"],
 }
 //__________________
 export function names_namespaces (parent :string[]) :string[] {
@@ -302,20 +332,35 @@ export function names_namespaces (parent :string[]) :string[] {
   return result
 }
 //__________________
+export function names_parent (word :string) :string | null {
+  if (word in modules_Paths) return null
+  return Object.keys(modules_Submodules).find((parent) => modules_Submodules[parent]?.includes(word)) ?? null
+}
+//__________________
 export function names_type (
     handle : string,
     tags   : string[],
   ) :string[] {
-  const path   = names_path(handle, tags).object
+  const path   = names_path(handle, tags, false).object
   const bits   = names_words(names_Bits.type)
   const object = bits.every((word, index) => path[path.length - bits.length + index] === word) ? path.slice(0, 1 - bits.length) : path
   const result = [names_Subject]
+  const parent = object.length > 1 ? names_parent(object[0] ?? "") : null
+  if (parent !== null) result.push(parent)
   let   index  = 0
   while (index < object.length - 1 && names_namespaces(result).includes(object[index] ?? "")) {
     result.push(object[index] ?? "")
     index += 1
   }
-  return [...result, object.slice(index).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")]
+  let rest = object.slice(index)
+  const last   = rest[rest.length - 1] ?? ""
+  const number = last.match(names_Number)?.[0] ?? ""
+  const suffix = last.slice(0, last.length - number.length)
+  if (rest.length > 1 && (names_Suffixes[result.join(".")] ?? []).includes(suffix)) {
+    result.push(suffix)
+    rest = [...rest.slice(0, -2), (rest[rest.length - 2] ?? "") + number]
+  }
+  return [...result, rest.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")]
 }
 //__________________
 export function names_function (

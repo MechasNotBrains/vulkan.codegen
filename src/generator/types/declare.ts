@@ -218,14 +218,14 @@ export function declare_chain (ast :astTF, first :Id) :Id[] {
   return result
 }
 //__________________
-export function declare_module (spec :astTF, names :string[], key :modules_Key, tags :string[], owners :Map<string, string[]> = new Map(), handles :string[] = [], limited :boolean = false) :astTF {
+export function declare_module (spec :astTF, names :string[], key :modules_Key, tags :string[], owners :Map<string, string[]> = new Map(), handles :string[] = []) :astTF {
   const result  = atf_create()
   const module  = atf_add_module(result, { path: modules_path(key), source: "" })
   const listed  = names.flatMap((name) => {
     const id = declare_type(spec, name, tags, result, module, handles)
     return id === null ? [] : [{ path: [] as string[], id }]
   })
-  const derived = (limited ? [] : declare_derived(spec, key, tags, handles)).map((entry) => ({ entry, types: declare_derived_type(spec, key, entry, tags, result, module, handles) }))
+  const derived = declare_derived(spec, key, tags, handles).map((entry) => ({ entry, types: declare_derived_type(spec, key, entry, tags, result, module, handles) }))
   for (const handle of new Set(derived.flatMap(({ entry }) => entry.handle === undefined ? [] : [entry.handle]))) {
     const statement = derived.find((other) => other.entry.name === handle)?.types[0]
     if (statement === undefined) continue
@@ -233,7 +233,7 @@ export function declare_module (spec :astTF, names :string[], key :modules_Key, 
     declare_aliases(result, module, statement.id, members.flatMap(({ entry, types }) => types.map((type) => [names_Subject, ...key.split(modules_Separator), ...entry.path, declare_declared(result, module, type.id)])))
   }
   const types    = [...listed, ...derived.flatMap((entry) => entry.types)]
-  const pointers   = limited ? [] : functions_declarations(spec, tags, owners, key, result, module)
+  const pointers   = functions_declarations(spec, tags, owners, key, result, module)
   const statements = functions_namespaces(result, module, [...types, ...pointers], 0)
   if (statements.length > 0) atf_module(result, module).body = atf_statement_chain(result, statements)
   return result

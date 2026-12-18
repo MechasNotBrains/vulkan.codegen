@@ -3,6 +3,7 @@
 //:___________________________________________________________________________
 // @deps astTF
 import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
+import { Id_none } from "@heysokam/astTF"
 import {
   atf_create, atf_add_module, atf_add_identifier, atf_module, atf_statement, atf_type, atf_procedure, atf_source,
   atf_copy_statement, atf_statement_chain, atf_add_statement, atf_add_expression_namespace, atf_add_depth, atf_statement_depth_set,
@@ -104,7 +105,7 @@ export function functions_namespaces (ast :astTF, module :Id, declarations :func
     result.push(atf_add_statement(ast, { expression: { id: namespace } }))
   }
   if (indent === 0) return result
-  const depth = atf_add_depth(ast, { line: 0, column: 0, indent: indent - 1, scope: Number.MAX_SAFE_INTEGER })
+  const depth = atf_add_depth(ast, { line: 0, column: 0, indent: indent - 1, scope: Id_none })
   for (const id of result) atf_statement_depth_set(ast, id, depth)
   return result
 }
