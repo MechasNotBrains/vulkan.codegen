@@ -13,8 +13,13 @@ export const modules_Paths = {
   types       : "types.atf",
   instance    : "instance.atf",
   surface     : "surface.atf",
+  swapchain   : "swapchain.atf",
   device      : "device.atf",
   command     : "command.atf",
+  image       : "image.atf",
+  memory      : "memory.atf",
+  attachment  : "attachment.atf",
+  sync        : "sync.atf",
   result      : "result.atf",
   allocator   : "allocator.atf",
   application : "application.atf",
@@ -26,6 +31,7 @@ export const modules_Paths = {
 //__________________
 export const modules_Submodules :Record<string, string[]>= {
   device : ["physical", "logical", "queue"],
+  sync   : ["semaphore", "fence", "event"],
 }
 export const modules_Separator = "/"
 //__________________
@@ -39,15 +45,16 @@ export const modules_Base = "base"
 export const modules_Owners :Record<string, modules_Key>= {
   extension : "extensions",
   layer     : "validation",
-  memory    : "allocator",
 }
 //__________________
 export const modules_Declared :Record<string, modules_Key>= {
   Flags32     : "types",
   Flags64     : "types",
   Structure   : "types",
-  Bool32      : "types",
+  Bool        : "types",
   Object      : "types",
+  Size        : "types",
+  Size3       : "types",
   Result      : "result",
   Allocator   : "allocator",
   Application : "application",

@@ -162,6 +162,14 @@ describe("mvulkan.generator.types | declare", () => {
     expect(derived).toEqual([{ name: "VkApplicationSpinKind", path: ["spin"] }, { name: "VkApplicationWidget", path: [] }])
   })
 
+  it("must put the members of a top level handle at the top of its own module", () => {
+    const spec   = atf_create()
+    const module = atf_add_module(spec, { path: "vulkan/structs.atf", source: "" })
+    const type   = (name :string) => atf_add_statement(spec, { type: { id: atf_add_type(spec, { object: { name: atf_add_identifier(spec, module, name), keyword: atf_add_identifier(spec, module, "struct") } }) } })
+    atf_module(spec, module).body = atf_statement_chain(spec, [type("VkApplicationKHR"), type("VkApplicationCreateInfoKHR")])
+    expect(declare_derived(spec, "application", Tags, ["VkApplicationKHR"])).toEqual([{ name: "VkApplicationCreateInfoKHR", path: [], declared: "create_args", handle: "VkApplicationKHR" }])
+  })
+
   it("must list a type alias once when two aliases get the same name", () => {
     const spec   = atf_create()
     const module = atf_add_module(spec, { path: "vulkan/structs.atf", source: "" })
@@ -263,6 +271,23 @@ describe("mvulkan.generator.types | declare", () => {
     expect(code).not.toContain("Bits")
   })
 
+  it("must declare table flags as a singular enum and a plural set", () => {
+    const spec   = atf_create()
+    const module = atf_add_module(spec, { path: "vulkan/structs.atf", source: "" })
+    const flags  = atf_add_statement(spec, { type: { id: atf_add_type(spec, { alias: { name: atf_add_identifier(spec, module, "VkSampleCountFlags"), target: atf_add_expression_identifier(spec, module, "VkFlags") } }) } })
+    const bits   = atf_add_statement(spec, { type: { id: atf_add_type(spec, { alias: { name: atf_add_identifier(spec, module, "VkSampleCountFlagBits"), target: atf_add_expression_identifier(spec, module, "VkSampleCountFlags") } }) } })
+    const bit    = atf_add_statement(spec, { variable: { id: atf_add_binding(spec, {
+      name     : atf_add_identifier(spec, module, "VK_SAMPLE_COUNT_1_BIT"),
+      dataType : atf_add_expression_type(spec, atf_add_type(spec, { primitive: { name: atf_add_identifier(spec, module, "VkSampleCountFlagBits") } })),
+      value    : atf_add_expression_literal(spec, module, 0, "0x00000001"),
+      pragmas  : atf_add_pragma(spec, { key: atf_add_expression_identifier(spec, module, "bitpos"), value: atf_add_expression_literal(spec, module, 0, "0") }),
+    }) } })
+    atf_module(spec, module).body = atf_statement_chain(spec, [flags, bits, bit])
+    const code = tests_rendered(declare_module(spec, [], "image", Tags))
+    expect(code).toContain("type SampleCount {.backing:i32.}= enum\n  b1 = 0\n")
+    expect(code).toContain("type SampleCounts = vk.Flags32[vk.image.SampleCount]\n")
+  })
+
   it("must put handle members in the handle namespace, with an alias in the handle", () => {
     const spec   = atf_create()
     const module = atf_add_module(spec, { path: "vulkan/handles.atf", source: "" })
@@ -274,6 +299,18 @@ describe("mvulkan.generator.types | declare", () => {
     const code = tests_rendered(declare_module(spec, [], "application", ["EXT"], new Map(), ["VkApplicationSpinEXT"]))
     expect(code).toContain("namespace spin:\n  type create_args {.extern.}= object")
     expect(code).toContain("  alias create_args = vk.application.spin.create_args\n")
+  })
+
+  it("must add the member aliases to a handle that the types table names", () => {
+    const spec   = atf_create()
+    const module = atf_add_module(spec, { path: "vulkan/handles.atf", source: "" })
+    const values = atf_statement_chain(spec, ["Null", "_"].map((name) => atf_add_statement(spec, { variable: { id: atf_add_binding(spec, { name: atf_add_identifier(spec, module, name), field: true }) } })))
+    atf_module(spec, module).body = atf_statement_chain(spec, [
+      atf_add_statement(spec, { type: { id: atf_add_type(spec, { object: { name: atf_add_identifier(spec, module, "VkQueue"), keyword: atf_add_identifier(spec, module, "enum"), fields: values } }) } }),
+      atf_add_statement(spec, { type: { id: atf_add_type(spec, { object: { name: atf_add_identifier(spec, module, "VkDeviceQueueCreateInfo"), keyword: atf_add_identifier(spec, module, "struct") } }) } }),
+    ])
+    const code = tests_rendered(declare_module(spec, declare_names("device/queue"), "device/queue", Tags, new Map(), ["VkQueue"]))
+    expect(code).toContain("  alias create_args = vk.device.queue.create_args\n")
   })
 
   it("must place a handle member in the handle namespace", () => {

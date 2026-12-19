@@ -17,6 +17,7 @@ export const platform_Pointer = "ptr any"
 export const platform_Any     = "any"
 export const platform_Types :Record<string, string | null>= {
   HMONITOR         : platform_Pointer,
+  HANDLE           : platform_Pointer,
   OHNativeWindow   : null,
   Display          : null,
   VisualID         : "c_uint",

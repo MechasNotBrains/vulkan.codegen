@@ -3,15 +3,18 @@
 //:___________________________________________________________________________
 // @deps astTF
 import type { astTF, Id, Identifier } from "@heysokam/astTF"
+import { Id_none } from "@heysokam/astTF"
 import {
+  atf_add_depth, atf_statement_depth_set,
   atf_source, atf_type, atf_expression, atf_add_name, atf_walk,
   atf_add_type_primitive, atf_add_expression_type, atf_add_pragma_key, atf_add_pragma, atf_pragma, atf_add_expression_identifier, atf_add_expression_literal,
   atf_create, atf_add_module, atf_module, atf_add_statement, atf_add_identifier, atf_add_binding, atf_add_type,
   atf_add_expression, atf_add_expression_identifier, atf_expression_chain, atf_expression_type, atf_type_name,
-  atf_statement_chain,
+  atf_statement_chain, atf_add_expression_call, atf_add_procedure, atf_add_expression_type_ptr, atf_add_expression_type_primitive, atf_add_expression_affix_dot,
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import { header_comment, header_License } from "../object/header"
+import { result_return } from "../object/result"
 import { modules_Paths } from "../modules"
 import { declare_names, declare_name, declare_type } from "./declare"
 
@@ -109,6 +112,64 @@ export const types_Flags :Record<string, string>= {
   VkFlags   : "Flags32",
   VkFlags64 : "Flags64",
 }
+export const types_Bools :Record<string, string>= {
+  VkBool32 : "Bool",
+}
+export const types_Bool = {
+  packed  : "packed",
+  backing : "u32",
+  data    : { name: "data", type: "bool", value: "false" },
+  unused  : { name: "unused_bits_1_31", type: "u31", value: "0" },
+  object  : "_",
+  set     : { name: "data", value: "true" },
+  values  : { True: true, False: false, true: true, false: false } as Record<string, boolean>,
+  ok      : { name: "ok", argument: "B", returns: "bool" },
+}
+//__________________
+export function types_bool (ast :astTF, module :Id, name :string) :Id {
+  const data   = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, {
+    name     : atf_add_identifier(ast, module, types_Bool.data.name),
+    dataType : atf_add_expression_type(ast, atf_add_type_primitive(ast, module, types_Bool.data.type)),
+    value    : atf_add_expression_identifier(ast, module, types_Bool.data.value),
+    field    : true,
+  }) } })
+  const unused = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, {
+    name     : atf_add_identifier(ast, module, types_Bool.unused.name),
+    dataType : atf_add_expression_type(ast, atf_add_type_primitive(ast, module, types_Bool.unused.type)),
+    value    : atf_add_expression_literal(ast, module, 0, types_Bool.unused.value),
+    field    : true,
+  }) } })
+  const values = Object.entries(types_Bool.values).map(([constant, set]) => {
+    const object = atf_add_expression_identifier(ast, module, types_Bool.object)
+    const value  = set
+      ? atf_add_expression_call(ast, object, [atf_add_binding(ast, {
+          name  : atf_add_identifier(ast, module, types_Bool.set.name),
+          value : atf_add_expression_identifier(ast, module, types_Bool.set.value),
+        })])
+      : atf_add_expression(ast, { call: { name: object } })
+    const statement = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, {
+      name     : atf_add_identifier(ast, module, constant),
+      dataType : atf_add_expression_type(ast, atf_add_type_primitive(ast, module, name)),
+      value,
+    }) } })
+    atf_statement_depth_set(ast, statement, atf_add_depth(ast, { line: 0, column: 0, indent: 1, scope: Id_none }))
+    return statement
+  })
+  const ok     = atf_add_statement(ast, { procedure: { id: atf_add_procedure(ast, {
+    name       : atf_add_identifier(ast, module, types_Bool.ok.name),
+    arguments  : atf_add_binding(ast, { name: atf_add_identifier(ast, module, types_Bool.ok.argument), dataType: atf_add_expression_type_ptr(ast, module, name) }),
+    returnType : atf_add_expression_type_primitive(ast, module, types_Bool.ok.returns),
+    body       : result_return(ast, module, atf_add_expression_affix_dot(ast, module, [types_Bool.ok.argument, types_Bool.data.name]), 2),
+    impure     : true,
+  }) } })
+  const pragma = atf_add_pragma(ast, { key: atf_add_expression_identifier(ast, module, types_Bool.packed), value: atf_add_expression_identifier(ast, module, types_Bool.backing) })
+  return atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: {
+    name    : atf_add_identifier(ast, module, name),
+    keyword : atf_add_identifier(ast, module, "object"),
+    fields  : atf_statement_chain(ast, [data, unused, ...values, ok]),
+    pragmas : pragma,
+  } }) } })
+}
 //__________________
 export function types_flags (result :astTF, module :Id, name :string, integer :string) :Id {
   const instantiation = atf_expression_chain(result, [
@@ -144,11 +205,12 @@ export function types_module (spec :astTF, tags :string[]) :astTF {
     global  : true,
     private : true,
   } })
-  const built    = Object.values(types_Flags)
+  const built    = [...Object.values(types_Flags), ...Object.values(types_Bools)]
+  const bools    = Object.values(types_Bools).map((name) => types_bool(result, module, name))
   const declared = declare_names("types")
     .filter((name) => !built.includes(declare_name(name, tags)))
     .map((name) => declare_type(spec, name, tags, result, module))
     .filter((id) => id !== null)
-  atf_module(result, module).body = atf_statement_chain(result, [header_comment(result, module, header_License), mstd, ...flags, ...declared])
+  atf_module(result, module).body = atf_statement_chain(result, [header_comment(result, module, header_License), mstd, ...flags, ...bools, ...declared])
   return result
 }

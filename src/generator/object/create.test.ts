@@ -12,7 +12,7 @@ import {
   atf_add_pragma, atf_add_expression_literal, atf_add_expression_type, atf_source, atf_add_expression_namespace,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { object_create, object_Pragmas, object_member, object_member_unique, object_pointer_name, object_platform, object_category, object_handle, object_declare } from "./create"
+import { object_create, object_Pragmas, object_member, object_member_unique, object_pointer_name, object_platform, object_category, object_category_command, object_categories, type object_Member, object_handle, object_declare, object_type } from "./create"
 import { names_path } from "../names"
 import { tests_rendered } from "../tests"
 import { instance_Config } from "./instance"
@@ -130,6 +130,21 @@ describe("mvulkan.generator.object | handle", () => {
 })
 
 
+describe("mvulkan.generator.object | type", () => {
+  it("must name a member type of a handle", () => {
+    expect(object_type(instance_Config, "VkInstanceCreateInfo", Tags)).toBe("create_args")
+  })
+
+  it("must name a member type of a handle with a vendor tag", () => {
+    expect(object_type({ ...instance_Config, handle: "VkSwapchainKHR" }, "VkSwapchainCreateInfoKHR", Tags)).toBe("create_args")
+  })
+
+  it("must give no name to the handle itself", () => {
+    expect(object_type({ ...instance_Config, handle: "VkSwapchainKHR" }, "VkSwapchainKHR", Tags)).toBeNull()
+  })
+})
+
+
 describe("mvulkan.generator.object | declare", () => {
   it("must add the declared types after the object", () => {
     const target = atf_create()
@@ -142,6 +157,19 @@ describe("mvulkan.generator.object | declare", () => {
     const code = tests_rendered(target)
     expect(code.indexOf("spin")).toBeLessThan(code.indexOf("turn"))
     expect(code.indexOf("turn")).toBeLessThan(code.indexOf("wobble"))
+  })
+
+  it("must skip a declared type that the object already declares", () => {
+    const target = atf_create()
+    const module = atf_add_module(target, { path: "gizmo.atf", source: "" })
+    atf_module(target, module).body = atf_add_statement(target, { type: { id: atf_add_type(target, { alias: { name: atf_add_identifier(target, module, "Flags"), target: atf_add_expression_identifier(target, module, "u32") } }) } })
+    const declared = atf_create()
+    const source   = atf_add_module(declared, { path: "gizmo.atf", source: "" })
+    atf_module(declared, source).body = atf_statement_chain(declared, ["Flags", "Spin"].map((name) => atf_add_statement(declared, { type: { id: atf_add_type(declared, { alias: { name: atf_add_identifier(declared, source, name), target: atf_add_expression_identifier(declared, source, "u32") } }) } })))
+    object_declare(target, declared)
+    const code = tests_rendered(target)
+    expect(code.split("type Flags").length - 1).toBe(1)
+    expect(code).toContain("type Spin")
   })
 
   it("must skip the declared Fn namespace when the object has one", () => {
@@ -430,6 +458,28 @@ describe("mvulkan.generator.object | create", () => {
     expect(object_category(["destroy"])).toBe("Create/Destroy")
     expect(object_category(["proc", "get"])).toBe("Access Helpers")
     expect(object_category(["properties", "layer", "enumerate"])).toBe("Access Helpers")
+  })
+
+  it("must categorize a supported query as an access helper", () => {
+    expect(object_category(["surface", "supported"])).toBe("Access Helpers")
+  })
+
+  it("must keep every member of a namespace in the same category", () => {
+    const members = [
+      { name: ["memory", "allocate"], target: "vkAllocateMemory" },
+      { name: ["memory", "Opaque", "capture", "address", "get"], target: "vkGetDeviceMemoryOpaqueCaptureAddress" },
+      { name: ["create"], target: "vkCreateDevice" },
+    ]
+    const categories = object_categories(members)
+    expect(categories.get(members[0] as object_Member)).toBe("Access Helpers")
+    expect(categories.get(members[1] as object_Member)).toBe("Access Helpers")
+    expect(categories.get(members[2] as object_Member)).toBe("Create/Destroy")
+  })
+
+  it("must categorize a command by the verb of its spec name", () => {
+    expect(object_category_command("vkGetPhysicalDeviceSurfaceCapabilitiesKHR")).toBe("Access Helpers")
+    expect(object_category_command("vkCreateInstance")).toBe("Create/Destroy")
+    expect(object_category_command("vkResetGizmo")).toBe("Process")
   })
 
   it("must keep a member name that is not taken", () => {

@@ -127,4 +127,22 @@ describe("mvulkan.generator.types | module", () => {
     expect(code).toContain("type Flags32 [Flag]= mstd.EnumSet[Flag, u32]\n")
     expect(code).toContain("type Flags64 [Flag]= mstd.EnumSet[Flag, u64]\n")
   })
+
+  it("must declare Bool as a packed object with a bool data field and true/false helpers", () => {
+    const code = tests_rendered(types_module(spec_create(), ["KHR"]))
+    expect(code).toContain(
+      "type Bool {.packed:u32.}= object\n" +
+      "  data :bool= false\n" +
+      "  unused_bits_1_31 :u31= 0\n" +
+      "  const True :Bool= (data: true)\n" +
+      "  const False :Bool= ()\n" +
+      "  const true :Bool= (data: true)\n" +
+      "  const false :Bool= ()\n"
+    )
+  })
+
+  it("must declare ok on Bool, returning its data", () => {
+    const code = tests_rendered(types_module(spec_create(), ["KHR"]))
+    expect(code).toContain("  proc ok (B :ptr Bool) :bool=\n    return B.data\n")
+  })
 })

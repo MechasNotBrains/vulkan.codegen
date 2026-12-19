@@ -39,12 +39,19 @@ export const names_Implied :Record<string, string>= {
 export const names_Words :Record<string, string>= {
   addr       : "address",
   allocation : "allocator",
+  opaque     : "Opaque",
 }
 //__________________
 export const names_Phrases :Record<string, string[]>= {
   "proc addr"             : ["proc"],
   "debug utils messenger" : ["validation", "debug"],
   "debug utils"           : ["validation", "debug"],
+  "semaphore"             : ["sync", "semaphore"],
+  "semaphores"            : ["sync", "semaphore"],
+  "for fences"            : ["sync", "fence"],
+  "fences"                : ["sync", "fence"],
+  "fence"                 : ["sync", "fence"],
+  "event"                 : ["sync", "event"],
   "message severity"      : ["severity"],
   "message type"          : ["messageType"],
   "presentation support"  : ["presentationSupport"],
@@ -64,12 +71,13 @@ export function names_platforms (spec :astTF) :string[] {
 }
 //__________________
 export const names_Prefix   = /^(pfn|p+)(?=[A-Z])/
-export const names_Trailing = ["enabled", "max"]
+export const names_Trailing = ["enabled", "max", "min"]
 //__________________
 export const names_Members :Record<string, string>= {
   CreateInfo  : "create_args",
   CreateFlags : "Flags",
 }
+export const names_Parents = ["CreateInfo"]
 //__________________
 export const names_Fields :Record<string, string>= {
   sType                   : "type",
@@ -79,6 +87,10 @@ export const names_Fields :Record<string, string>= {
   ppEnabledLayerNames     : "layers_ptr",
   enabledExtensionCount   : "extensions_len",
   ppEnabledExtensionNames : "extensions_ptr",
+  queueCreateInfoCount    : "queue_create_len",
+  pQueueCreateInfos       : "queue_create_ptr",
+  queueFamilyIndexCount   : "queue_family_indices_len",
+  pQueueFamilyIndices     : "queue_family_indices_ptr",
 }
 //__________________
 export const names_Arguments :Record<string, string>= {
@@ -124,7 +136,12 @@ export function names_enum_value (name :string, type :string, tags :string[]) :s
 }
 //__________________
 export function names_enum_values (sources :string[], type :string, tags :string[]) :Map<string, string> {
-  const renamed = sources.map((source) => names_enum_value(source, type, tags))
+  const table   = names_Enums[type]
+  const renamed = sources.map((source) => {
+    const name   = names_enum_value(source, type, tags)
+    const mapped = table?.values?.[name] ?? name
+    return names_Digit.test(mapped) ? (table?.prefix ?? "") + mapped : mapped
+  })
   const tagged  = sources.map((source, index) => {
     const collides = renamed.some((other, position) => position !== index && other === renamed[index])
     const vendor   = names_vendor(source, tags)
@@ -163,18 +180,45 @@ export function names_structures (spec :astTF, tags :string[]) :Map<string, stri
 //__________________
 export const names_Types :Record<string, string[]>= {
   VkFlags               : ["Flags32"],
-  VkBool32              : ["Bool32"],
+  VkBool32              : ["Bool"],
   VkStructureType       : ["Structure"],
   VkObjectType          : ["Object"],
+  VkExtent2D            : ["Size"],
+  VkExtent3D            : ["Size3"],
+  VkPresentModeKHR      : ["surface", "Mode"],
+  VkFormat              : ["image", "Format"],
+  VkColorSpaceKHR       : ["surface", "ColorSpace"],
+  VkSharingMode         : ["device", "queue", "SharingMode"],
+  VkSemaphore           : ["sync", "Semaphore"],
+  VkFence               : ["sync", "Fence"],
+  VkEvent               : ["sync", "Event"],
   VkQueue               : ["device", "Queue"],
   VkDevice              : ["device", "Logical"],
   VkPhysicalDevice      : ["device", "Physical"],
+  VkDeviceMemory        : ["memory", "Memory"],
   VkCommandBuffer       : ["command", "Buffer"],
   VkResult              : ["Result"],
   VkAllocationCallbacks : ["Allocator"],
   VkApplicationInfo     : ["Application"],
   VkLayerProperties     : ["validation", "Properties"],
   VkExtensionProperties : ["extensions", "Properties"],
+}
+//__________________
+export type names_FlagPair = { path :string[], flag :string, flags :string, prefix ?:string }
+export const names_Flags :Record<string, names_FlagPair>= {
+  VkSampleCountFlags                  : { path: ["image"], flag: "SampleCount", flags: "SampleCounts", prefix: "b" },
+  VkImageUsageFlags                   : { path: ["image"], flag: "Usage", flags: "Usages" },
+  VkCompositeAlphaFlagsKHR            : { path: ["surface"], flag: "Alpha", flags: "Alphas" },
+  VkDeviceQueueCreateFlags            : { path: ["device", "queue"], flag: "CreateFlag", flags: "CreateFlags" },
+  VkImageCompressionFixedRateFlagsEXT : { path: ["image"], flag: "CompressionFixedRate", flags: "CompressionFixedRates", prefix: "b" },
+}
+export const names_Digit = /^[0-9]/
+//__________________
+export type names_EnumNames = { prefix ?:string, values ?:Record<string, string> }
+export const names_Enums :Record<string, names_EnumNames>= {
+  VkImageType     : { prefix: "dim" },
+  VkImageViewType       : { prefix: "dim", values: { "1d_array": "array1d", "2d_array": "array2d" } },
+  VkImageCreateFlagBits : { values: { "2d_array_compatible": "array2d_compatible", "2d_view_compatible": "view2d_compatible" } },
 }
 //__________________
 export const names_Function  = { prefix: "PFN_vk", suffix: "Function", namespace: "Fn" }
@@ -187,6 +231,10 @@ export const names_Functions :Record<string, string>= {
 //______________________________________
 // @section Names: Words
 //____________________________
+export function names_pascal (word :string) :string {
+  return word.charAt(0).toUpperCase() + word.slice(1)
+}
+//__________________
 export function names_words (name :string) :string[] {
   return name.replace(/^(vk|Vk|VK_)/, "").split(/_|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter((word) => word.length > 0).map((word) => word.toLowerCase())
 }
@@ -199,6 +247,19 @@ export type names_Path = { subject :string[], object :string[], verb :string[], 
 export const names_Paths :Record<string, { object :string[], verb :string[] }>= {
   vkEnumeratePhysicalDevices           : { object: ["device", "physical"], verb: ["enumerate"] },
   vkEnumerateDeviceExtensionProperties : { object: ["device", "physical", "properties", "extension"], verb: ["enumerate"] },
+  vkGetPhysicalDeviceSurfaceSupportKHR       : { object: ["device", "physical", "surface"], verb: ["supported"] },
+  vkGetPhysicalDeviceSurfaceCapabilitiesKHR  : { object: ["device", "physical", "surface"], verb: ["capabilities"] },
+  vkGetPhysicalDeviceSurfaceCapabilities2KHR : { object: ["device", "physical", "surface"], verb: ["capabilities2"] },
+  vkGetPhysicalDeviceSurfaceCapabilities2EXT : { object: ["device", "physical", "surface"], verb: ["capabilities2_ext"] },
+  vkGetPhysicalDeviceSurfaceFormatsKHR       : { object: ["device", "physical", "surface"], verb: ["formats"] },
+  vkGetPhysicalDeviceSurfaceFormats2KHR      : { object: ["device", "physical", "surface"], verb: ["formats2"] },
+  vkGetPhysicalDeviceSurfacePresentModesKHR  : { object: ["device", "physical", "surface"], verb: ["modes"] },
+  vkGetPhysicalDeviceDisplayPropertiesKHR       : { object: ["device", "physical", "display"], verb: ["properties"] },
+  vkGetPhysicalDeviceDisplayProperties2KHR      : { object: ["device", "physical", "display"], verb: ["properties2"] },
+  vkGetPhysicalDeviceDisplayPlanePropertiesKHR  : { object: ["device", "physical", "display"], verb: ["planes"] },
+  vkGetPhysicalDeviceDisplayPlaneProperties2KHR : { object: ["device", "physical", "display"], verb: ["planes2"] },
+  vkGetDeviceQueue                              : { object: ["device", "logical"], verb: ["queue"] },
+  vkGetDeviceQueue2                             : { object: ["device", "logical"], verb: ["queue2"] },
 }
 //__________________
 export function names_vendor (name :string, tags :string[]) :string | null {
@@ -229,10 +290,7 @@ export function names_binding_rename (name :string, pointer :boolean = false) :s
 }
 //__________________
 export type names_Constant = { module :modules_Key, name :string }
-export const names_Constants :Record<string, string>= {
-  VK_TRUE  : "True",
-  VK_FALSE : "False",
-}
+export const names_Constants :Record<string, string>= {}
 export function names_constant (
     name : string,
     tags : string[],
@@ -341,6 +399,10 @@ export function names_type (
     handle : string,
     tags   : string[],
   ) :string[] {
+  const table  = names_Types[handle]
+  if (table !== undefined) return [names_Subject, ...table]
+  const pair   = names_Flags[handle]
+  if (pair !== undefined) return [names_Subject, ...pair.path, pair.flags]
   const path   = names_path(handle, tags, false).object
   const bits   = names_words(names_Bits.type)
   const object = bits.every((word, index) => path[path.length - bits.length + index] === word) ? path.slice(0, 1 - bits.length) : path
@@ -436,14 +498,16 @@ export function names_handles (
     tags    : string[],
   ) :Map<string, string[]> {
   const result = new Map<string, string[]>()
-  for (const [name, path] of Object.entries(names_Types)) result.set(name, [names_Subject, ...path])
   for (const handle of handles) {
-    const table  = names_Types[handle]
-    const type   = table === undefined ? names_type(handle, tags) : [names_Subject, ...table]
+    const type   = names_type(handle, tags)
     const vendor = names_vendor(handle, tags) ?? ""
     const base   = handle.slice(0, handle.length - vendor.length)
+    const parent = type.length > 2 ? names_Type + names_pascal(type[1] ?? "") + (type[type.length - 1] ?? "") : null
     result.set(handle, type)
-    for (const [suffix, member] of Object.entries(names_Members)) result.set(base + suffix + vendor, [...type, member])
+    for (const [suffix, member] of Object.entries(names_Members)) {
+      result.set(base + suffix + vendor, [...type, member])
+      if (parent !== null && parent !== base && names_Parents.includes(suffix)) result.set(parent + suffix + vendor, [...type, member])
+    }
   }
   return result
 }
@@ -453,7 +517,7 @@ export function names_owner (
     struct : string,
     tags   : string[],
   ) :string[] {
-  const path = names.get(struct)
+  const path = names.get(struct) ?? (struct in names_Types ? names_type(struct, tags) : undefined)
   if (path === undefined) return names_type(struct, tags).slice(0, -1)
   const owner = Object.values(names_Members).includes(path[path.length - 1] ?? "") ? path.slice(0, -1) : path
   return [...owner.slice(0, -1), (owner[owner.length - 1] ?? "").toLowerCase()]

@@ -17,7 +17,7 @@ export const defaults_Integer  = 0
 export const defaults_Null     = "Null"
 export const defaults_Flags    = ["VkFlags", "VkFlags64"]
 export const defaults_None     = "none"
-export type  defaults_Kind     = "integer" | "handle" | "flags"
+export type  defaults_Kind     = "integer" | "handle" | "flags" | "object"
 
 
 //______________________________________
@@ -42,6 +42,7 @@ export function defaults_declarations (ast :astTF) :Map<string, defaults_Declara
 }
 //__________________
 export function defaults_kind (ast :astTF, declarations :Map<string, defaults_Declaration>, name :string, visited :Set<string>) :defaults_Kind | null {
+  if (name === defaults_Bool) return "object"
   if (defaults_Integers.includes(name)) return "integer"
   if (defaults_Flags.includes(name)) return "flags"
   if (visited.has(name)) return null
@@ -65,6 +66,7 @@ export function defaults_kind (ast :astTF, declarations :Map<string, defaults_De
 //____________________________
 export function defaults_value (ast :astTF, module :Id, kind :defaults_Kind) :Id {
   if (kind === "integer") return atf_add_expression_literal(ast, module, defaults_Integer, "0")
+  if (kind === "object") return atf_add_expression(ast, { call: { name: atf_add_expression_identifier(ast, module, defaults_Object) } })
   return atf_add_expression(ast, { affix: {
     operator : { name: atf_add_identifier(ast, module, ".") },
     right    : atf_add_expression_identifier(ast, module, kind === "flags" ? defaults_None : defaults_Null),
@@ -75,7 +77,48 @@ export function defaults_value (ast :astTF, module :Id, kind :defaults_Kind) :Id
 //______________________________________
 // @section Defaults: Convert
 //____________________________
+export const defaults_Structs = [
+  "VkPhysicalDeviceFeatures",
+  "VkPhysicalDeviceFeatures2",
+  "VkPhysicalDeviceVulkan11Features",
+  "VkPhysicalDeviceVulkan12Features",
+  "VkPhysicalDeviceVulkan13Features",
+  "VkPhysicalDeviceVulkan14Features",
+]
+export const defaults_Bool   = "VkBool32"
+export const defaults_Object = "_"
+//__________________
+export function defaults_structs (ast :astTF) :void {
+  for (let module = 0; module < ast.data.modules.length; module++) {
+    let current = atf_module(ast, module).body
+    while (current !== undefined) {
+      const statement = atf_statement(ast, current)
+      current = (Object.values(statement)[0] as { next ?:Id } | undefined)?.next
+      if (!("type" in statement)) continue
+      const entry = atf_type(ast, statement.type.id)
+      if (!("object" in entry) || entry.object.name === undefined) continue
+      if (!defaults_Structs.includes(atf_source(ast, module, (entry.object.name as Identifier).location as Location))) continue
+      let field = entry.object.fields
+      while (field !== undefined) {
+        const member = atf_statement(ast, field)
+        field = (Object.values(member)[0] as { next ?:Id } | undefined)?.next
+        if (!("variable" in member)) continue
+        const binding = atf_binding(ast, member.variable.id)
+        if (binding.value !== undefined || binding.dataType === undefined) continue
+        const expression = atf_expression(ast, binding.dataType)
+        if (!("type" in expression)) continue
+        const used = atf_type(ast, expression.type.id)
+        if (!("primitive" in used)) continue
+        const name = atf_source(ast, module, used.primitive.name.location as Location)
+        if (name !== defaults_Bool && !defaults_Structs.includes(name)) continue
+        binding.value = atf_add_expression(ast, { call: { name: atf_add_expression_identifier(ast, module, defaults_Object) } })
+      }
+    }
+  }
+}
+//__________________
 export function defaults_convert (ast :astTF) :void {
+  defaults_structs(ast)
   const declarations = defaults_declarations(ast)
   for (let module = 0; module < ast.data.modules.length; module++) {
     atf_walk(ast, module, { binding: (id) => {

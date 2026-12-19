@@ -58,9 +58,11 @@ export function constants_alias (spec :astTF, module :Id, statement :Id) :string
   return "primitive" in type ? atf_source(spec, module, type.primitive.name.location as Location) : null
 }
 //__________________
+export const constants_Omitted = ["VK_TRUE", "VK_FALSE"]
 export function constants_declare (spec :astTF, tags :string[], modules :Partial<Record<modules_Key, astTF>>) :Partial<Record<modules_Key, astTF>> {
   const added = new Map<modules_Key, Id[]>()
   constants_each(spec, (name, statement, source) => {
+    if (constants_Omitted.includes(name)) return
     const constant = names_constant(name, tags)
     const alias    = constants_alias(spec, source, statement)
     if (alias !== null) {

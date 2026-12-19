@@ -71,6 +71,40 @@ describe("mvulkan.generator.types.defaults | convert", () => {
     expect(value(ast)).toBe(".Null")
   })
 
+  it("must give a nullable Bool field the empty object", () => {
+    const ast = ast_create("VkBool32", true)
+    defaults_convert(ast)
+    const binding = ast.data.bindings[ast.data.bindings.length - 1]
+    const entry   = atf_expression(ast, binding?.value as Id) as { call ?:{ name :Id, arguments ?:Id } }
+    expect(entry.call?.arguments).toBeUndefined()
+    expect(atf_source(ast, 0, (atf_expression(ast, entry.call?.name as Id).identifier as { name :{ location :Location } }).name.location)).toBe("_")
+  })
+
+  it("must give the Bool and listed struct fields of a listed struct the empty object as their default", () => {
+    const ast      = atf_create()
+    const module   = atf_add_module(ast, { path: "test.atf", source: "" })
+    const enabled  = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "enabled"), dataType: atf_add_expression_type(ast, atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "VkBool32") } })), field: true })
+    const features = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkPhysicalDeviceFeatures"), fields: atf_add_statement(ast, { variable: { id: enabled } }) } }) } })
+    const nested   = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "features"), dataType: atf_add_expression_type(ast, atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "VkPhysicalDeviceFeatures") } })), field: true })
+    const chain    = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkPhysicalDeviceFeatures2"), fields: atf_add_statement(ast, { variable: { id: nested } }) } }) } })
+    atf_module(ast, module).body = atf_statement_chain(ast, [features, chain])
+    defaults_convert(ast)
+    for (const id of [enabled, nested]) {
+      const entry = atf_expression(ast, ast.data.bindings[id]?.value as Id)
+      expect("call" in entry).toBe(true)
+      expect((entry as { call :{ arguments ?:Id } }).call.arguments).toBeUndefined()
+    }
+  })
+
+  it("must not give a default value to the Bool fields of a struct that is not listed", () => {
+    const ast     = atf_create()
+    const module  = atf_add_module(ast, { path: "test.atf", source: "" })
+    const enabled = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "enabled"), dataType: atf_add_expression_type(ast, atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "VkBool32") } })), field: true })
+    atf_module(ast, module).body = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkGizmoInfo"), fields: atf_add_statement(ast, { variable: { id: enabled } }) } }) } })
+    defaults_convert(ast)
+    expect(ast.data.bindings[enabled]?.value).toBeUndefined()
+  })
+
   it("must not give a default value to a binding that is not a field", () => {
     const ast = ast_create("u32", false)
     defaults_convert(ast)

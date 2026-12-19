@@ -260,8 +260,15 @@ export function object_header (ast :astTF, module :Id, handle :string, tags :str
     header_alias(ast, module, lower, atf_add_expression_identifier(ast, module, header_This), false),
     header_alias(ast, module, type, atf_add_expression_affix_dot(ast, module, [header_This, type]), false),
   ]
+  const parent  = namespaces[0]
+  const symbols = parent === undefined ? [] : [...new Set(header_paths(ast, module)
+    .filter((entry) => entry[1] === parent && entry.length >= 3)
+    .map((entry) => entry[2] ?? "")
+    .filter((name) => name !== lower && name !== type))]
+  const parents = parent === undefined ? [] : symbols.map((name) => header_import(ast, module, name, parent as modules_Key))
   let level = namespaces.length
   for (const name of [...namespaces].reverse()) {
+    if (level === 1) inner = [...inner, ...parents]
     const depth = atf_add_depth(ast, { line: 0, column: 0, indent: level, scope: Id_none })
     for (const id of inner) atf_statement_depth_set(ast, id, depth)
     inner = [header_namespace(ast, module, name, inner, false)]

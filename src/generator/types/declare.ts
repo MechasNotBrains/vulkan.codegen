@@ -10,7 +10,7 @@ import {
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import { modules_path, modules_Declared, modules_declaration, modules_types, modules_Submodules, modules_Separator, type modules_Key } from "../modules"
-import { names_Types, names_Type, names_type, names_enum_value, names_enum_values, names_Enum, names_vendor, names_handles, names_Members, names_Subject } from "../names"
+import { names_Types, names_Flags, names_Type, names_type, names_enum_value, names_enum_values, names_Enum, names_vendor, names_handles, names_Members, names_Subject } from "../names"
 import { object_Extern, object_Subtypes, object_aliases, object_next } from "../object/create"
 import { header_label, header_alias, header_path_solve } from "../object/header"
 import { functions_namespaces, functions_declarations } from "../functions"
@@ -146,7 +146,8 @@ export function declare_derived (spec :astTF, key :modules_Key, tags :string[], 
       }
       if (path[1] !== key || path.length < 3) continue
       if (submodules.includes(inner ?? "")) continue
-      result.push(member ?? { name, path: path.slice(2, -1) })
+      if (member === null) { result.push({ name, path: path.slice(2, -1) }); continue }
+      result.push(member.path[0] === key ? { ...member, path: member.path.slice(1) } : member)
     }
   }
   return result
@@ -171,7 +172,7 @@ export function declare_derived_type (spec :astTF, key :modules_Key, entry :decl
   const last   = entry.declared ?? declare_name(entry.name, tags)
   const vendor = names_vendor(entry.name, tags) ?? ""
   if (entry.name.slice(0, entry.name.length - vendor.length).endsWith(flags_Bits)) return []
-  const prefix = last.endsWith(flags_Flags) ? last.slice(0, last.length - flags_Flags.length) : null
+  const prefix = last.endsWith(flags_Flags) ? last.slice(0, last.length - flags_Flags.length) : entry.name in names_Flags ? "" : null
   const flags  = prefix === null ? [] : declare_flags(spec, entry.name, tags, result, module, [names_Subject, ...key.split(modules_Separator), ...entry.path], prefix)
   if (flags.length > 0) return flags.map((id) => ({ path: entry.path, id }))
   const id = declare_type(spec, entry.name, tags, result, module, handles, entry.declared ?? null)
@@ -227,11 +228,11 @@ export function declare_module (spec :astTF, names :string[], key :modules_Key, 
   const module  = atf_add_module(result, { path: modules_path(key), source: "" })
   const listed  = names.flatMap((name) => {
     const id = declare_type(spec, name, tags, result, module, handles)
-    return id === null ? [] : [{ path: [] as string[], id }]
+    return id === null ? [] : [{ name, path: [] as string[], id }]
   })
   const derived = declare_derived(spec, key, tags, handles).map((entry) => ({ entry, types: declare_derived_type(spec, key, entry, tags, result, module, handles) }))
   for (const handle of new Set(derived.flatMap(({ entry }) => entry.handle === undefined ? [] : [entry.handle]))) {
-    const statement = derived.find((other) => other.entry.name === handle)?.types[0]
+    const statement = derived.find((other) => other.entry.name === handle)?.types[0] ?? listed.find((other) => other.name === handle)
     if (statement === undefined) continue
     const members = derived.filter(({ entry }) => entry.handle === handle)
     declare_aliases(result, module, statement.id, members.flatMap(({ entry, types }) => types.map((type) => [names_Subject, ...key.split(modules_Separator), ...entry.path, declare_declared(result, module, type.id)])))

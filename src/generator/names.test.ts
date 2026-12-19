@@ -147,6 +147,10 @@ describe("mvulkan.generator.names | rename", () => {
     expect(names_rename_type("VkThingStuffKind", new Map(), Tags, new Map())).toEqual(["vk", "ThingStuffKind"])
   })
 
+  it("renames flag bits with the table name of their flags", () => {
+    expect(names_rename_type("VkSampleCountFlagBits", new Map(), Tags, new Map())).toEqual(["vk", "image", "SampleCounts"])
+  })
+
   it("gives no path for a name that is not a spec type", () => {
     expect(names_rename_type("u32", new Map(), Tags, new Map())).toBeNull()
   })
@@ -176,6 +180,16 @@ describe("mvulkan.generator.names | rename", () => {
   it("must rename the structure type and next chain fields", () => {
     expect(names_Fields["sType"]).toBe("type")
     expect(names_Fields["pNext"]).toBe("next")
+  })
+
+  it("must rename the queue family index fields to queue_family_indices_len and queue_family_indices_ptr", () => {
+    expect(names_Fields["queueFamilyIndexCount"]).toBe("queue_family_indices_len")
+    expect(names_Fields["pQueueFamilyIndices"]).toBe("queue_family_indices_ptr")
+  })
+
+  it("must rename the queue create fields to queue_create_len and queue_create_ptr", () => {
+    expect(names_Fields["queueCreateInfoCount"]).toBe("queue_create_len")
+    expect(names_Fields["pQueueCreateInfos"]).toBe("queue_create_ptr")
   })
 
   it("must rename arguments with the arguments table", () => {
@@ -395,6 +409,16 @@ describe("mvulkan.generator.names | enum values", () => {
     const names = names_enum_values(["VK_STRUCTURE_TYPE_GIZMO_CREATE_INFO", "VK_STRUCTURE_TYPE_GIZMO_INFO"], "VkStructureType", ["EXT"])
     expect([...names.values()]).toEqual(["gizmo_create_info", "gizmo_info"])
   })
+
+  it("must prefix values that start with a digit with the enum table prefix", () => {
+    const names = names_enum_values(["VK_IMAGE_TYPE_1D", "VK_IMAGE_TYPE_2D"], "VkImageType", Tags)
+    expect([...names.values()]).toEqual(["dim1d", "dim2d"])
+  })
+
+  it("must remap values listed in the enum table", () => {
+    const names = names_enum_values(["VK_IMAGE_VIEW_TYPE_1D", "VK_IMAGE_VIEW_TYPE_1D_ARRAY", "VK_IMAGE_VIEW_TYPE_CUBE"], "VkImageViewType", Tags)
+    expect([...names.values()]).toEqual(["dim1d", "array1d", "cube"])
+  })
 })
 
 
@@ -486,6 +510,10 @@ describe("mvulkan.generator.names | constant", () => {
 
   it("must turn VK_RESULT_SPIN_COUNT into result.spin_count", () => {
     expect(names_constant("VK_RESULT_SPIN_COUNT", Tags)).toEqual({ module: "result", name: "spin_count" })
+  })
+
+  it("must send memory constants to the memory module", () => {
+    expect(names_constant("VK_MAX_MEMORY_TYPES", Tags)).toEqual({ module: "memory", name: "types_max" })
   })
 
   it("must send other constants to base without the vendor tag", () => {
@@ -589,10 +617,16 @@ describe("mvulkan.generator.names | commands", () => {
 
 
 describe("mvulkan.generator.names | handles", () => {
+  it("must name the device queue create info as a member of the queue", () => {
+    const names = names_handles(["VkQueue"], Tags)
+    expect(names.get("VkDeviceQueueCreateInfo")).toEqual(["vk", "device", "Queue", "create_args"])
+    expect(names.get("VkDeviceQueueCreateFlags")).toBeUndefined()
+  })
+
   it("must name base types from the types table", () => {
-    expect(names_handles([], Tags).get("VkBool32")).toEqual(["vk", "Bool32"])
-    expect(names_handles([], Tags).get("VkObjectType")).toEqual(["vk", "Object"])
-    expect(names_handles([], Tags).get("VkQueue")).toEqual(["vk", "device", "Queue"])
+    expect(names_type("VkBool32", Tags)).toEqual(["vk", "Bool"])
+    expect(names_type("VkObjectType", Tags)).toEqual(["vk", "Object"])
+    expect(names_type("VkQueue", Tags)).toEqual(["vk", "device", "Queue"])
   })
 
   it("must name a handle from the types table", () => {
@@ -643,6 +677,11 @@ describe("mvulkan.generator.names | binding", () => {
 
   it("must put a qualifier after its object", () => {
     expect(names_binding_rename("EnabledLayerNames")).toBe("layer_names_enabled")
+  })
+
+  it("must put min and max after their object", () => {
+    expect(names_binding_rename("minImageCount")).toBe("image_count_min")
+    expect(names_binding_rename("maxImageCount")).toBe("image_count_max")
   })
 
   it("must detect a function pointer field from its type", () => {
@@ -705,9 +744,9 @@ describe("mvulkan.generator.names | path", () => {
   })
 
   it("moves the number of the last object word to the verb", () => {
-    const path = names_path("vkGetPhysicalDeviceSurfaceCapabilities2KHR", Tags)
-    expect(path.object).toEqual(["device", "physical", "surface", "capabilities"])
-    expect(path.verb).toEqual(["get2"])
+    const path = names_path("vkGetPhysicalDeviceDisplayProperties2KHR", Tags)
+    expect(path.object).toEqual(["device", "physical", "display"])
+    expect(path.verb).toEqual(["properties2"])
   })
 
   it("keeps the number of the last word of a type", () => {
@@ -777,6 +816,106 @@ describe("mvulkan.generator.names | path", () => {
 
   it("renames message type to messageType", () => {
     expect(names_type("VkDebugUtilsMessageTypeFlagsEXT", Tags)).toEqual(["vk", "validation", "debug", "messageType", "Flags"])
+  })
+
+  it("renames the color space to surface.ColorSpace", () => {
+    expect(names_type("VkColorSpaceKHR", Tags)).toEqual(["vk", "surface", "ColorSpace"])
+  })
+
+  it("renames the format enum to image.Format", () => {
+    expect(names_type("VkFormat", Tags)).toEqual(["vk", "image", "Format"])
+  })
+
+  it("renames composite alpha flags to surface.Alphas", () => {
+    expect(names_type("VkCompositeAlphaFlagsKHR", Tags)).toEqual(["vk", "surface", "Alphas"])
+  })
+
+  it("names the surface support command surface.supported on the physical device", () => {
+    const path = names_path("vkGetPhysicalDeviceSurfaceSupportKHR", Tags)
+    expect(path.object).toEqual(["device", "physical", "surface"])
+    expect(path.verb).toEqual(["supported"])
+  })
+
+  it("names the surface queries surface.capabilities, surface.formats and surface.modes on the physical device", () => {
+    const expected :Record<string, string>= {
+      vkGetPhysicalDeviceSurfaceCapabilitiesKHR  : "capabilities",
+      vkGetPhysicalDeviceSurfaceCapabilities2KHR : "capabilities2",
+      vkGetPhysicalDeviceSurfaceCapabilities2EXT : "capabilities2_ext",
+      vkGetPhysicalDeviceSurfaceFormatsKHR       : "formats",
+      vkGetPhysicalDeviceSurfaceFormats2KHR      : "formats2",
+      vkGetPhysicalDeviceSurfacePresentModesKHR  : "modes",
+    }
+    for (const [command, verb] of Object.entries(expected)) {
+      const path = names_path(command, Tags)
+      expect(path.object).toEqual(["device", "physical", "surface"])
+      expect(path.verb).toEqual([verb])
+    }
+  })
+
+  it("names the display plane queries display.planes on the physical device", () => {
+    for (const [command, verb] of [["vkGetPhysicalDeviceDisplayPlanePropertiesKHR", "planes"], ["vkGetPhysicalDeviceDisplayPlaneProperties2KHR", "planes2"]]) {
+      const path = names_path(command ?? "", Tags)
+      expect(path.object).toEqual(["device", "physical", "display"])
+      expect(path.verb).toEqual([verb])
+    }
+  })
+
+  it("renames the device queue create flags to queue.CreateFlags", () => {
+    expect(names_type("VkDeviceQueueCreateFlags", Tags)).toEqual(["vk", "device", "queue", "CreateFlags"])
+  })
+
+  it("writes the opaque word as Opaque", () => {
+    expect(names_path("vkGetDeviceMemoryOpaqueCaptureAddress", Tags).object).toContain("Opaque")
+  })
+
+  it("renames the present mode to surface.Mode", () => {
+    expect(names_type("VkPresentModeKHR", Tags)).toEqual(["vk", "surface", "Mode"])
+  })
+
+  it("renames extents to Size and Size3", () => {
+    expect(names_type("VkExtent2D", Tags)).toEqual(["vk", "Size"])
+    expect(names_type("VkExtent3D", Tags)).toEqual(["vk", "Size3"])
+  })
+
+  it("puts the synchronization handles in the sync module", () => {
+    expect(names_type("VkSemaphore", Tags)).toEqual(["vk", "sync", "Semaphore"])
+    expect(names_type("VkFence", Tags)).toEqual(["vk", "sync", "Fence"])
+    expect(names_type("VkEvent", Tags)).toEqual(["vk", "sync", "Event"])
+  })
+
+  it("puts the synchronization commands on their sync handle", () => {
+    expect(names_path("vkCreateSemaphore", Tags).object).toEqual(["sync", "semaphore"])
+    expect(names_path("vkWaitSemaphores", Tags).object).toEqual(["sync", "semaphore"])
+    expect(names_path("vkCreateFence", Tags).object).toEqual(["sync", "fence"])
+    expect(names_path("vkResetFences", Tags).object).toEqual(["sync", "fence"])
+    expect(names_path("vkWaitForFences", Tags).object).toEqual(["sync", "fence"])
+    expect(names_path("vkSetEvent", Tags).object).toEqual(["sync", "event"])
+  })
+
+  it("puts the sharing mode in the queue module", () => {
+    expect(names_type("VkSharingMode", Tags)).toEqual(["vk", "device", "queue", "SharingMode"])
+  })
+
+  it("puts attachment types in the attachment module", () => {
+    expect(names_type("VkAttachmentDescription", Tags)).toEqual(["vk", "attachment", "Description"])
+    expect(names_type("VkAttachmentLoadOp", Tags)).toEqual(["vk", "attachment", "LoadOp"])
+  })
+
+  it("puts memory types in the memory module", () => {
+    expect(names_type("VkMemoryType", Tags)).toEqual(["vk", "memory", "Type"])
+    expect(names_type("VkMemoryHeap", Tags)).toEqual(["vk", "memory", "Heap"])
+  })
+
+  it("names the device memory handle memory.Memory", () => {
+    expect(names_type("VkDeviceMemory", Tags)).toEqual(["vk", "memory", "Memory"])
+  })
+
+  it("renames image usage flags to image.Usages", () => {
+    expect(names_type("VkImageUsageFlags", Tags)).toEqual(["vk", "image", "Usages"])
+  })
+
+  it("renames sample count flags to image.SampleCounts", () => {
+    expect(names_type("VkSampleCountFlags", Tags)).toEqual(["vk", "image", "SampleCounts"])
   })
 
   it("only makes namespaces from the namespaces table, and joins the other words", () => {

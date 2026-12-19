@@ -11,7 +11,7 @@ import {
   atf_binding, atf_expression_type, atf_statement_next,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { names_path, names_Members, names_Subject, names_Function, names_Number, names_Platform } from "../names"
+import { names_path, names_words, names_Members, names_Subject, names_Function, names_Number, names_Platform, names_vendor } from "../names"
 import { header_label, module_sections, module_Sections, type module_Group } from "./header"
 import { flags_create, flags_Flags } from "../types/flags"
 import { modules_declaration, modules_body } from "../modules"
@@ -31,7 +31,7 @@ export const object_Namespace = "C"
 export const object_Extern    = "extern"
 export const object_Aliased   = "alias"
 export const object_Tag       = "_"
-export const object_Pragmas   = [object_Extern, "nullable", "many", "inline", "sentinel", "opaque"]
+export const object_Pragmas   = [object_Extern, "nullable", "many", "inline", "sentinel", "opaque", "packed"]
 //__________________
 export const object_Sections  = { commands: "C Functions", aliases: "Aliases" }
 export const object_Subtypes  = "Subtypes"
@@ -41,11 +41,30 @@ export const object_Categories :Record<string, string>= {
   destroy   : "Create/Destroy",
   get       : "Access Helpers",
   enumerate : "Access Helpers",
+  supported : "Access Helpers",
 }
 //__________________
 export function object_category (member :string[]) :string {
   const verb = (member[member.length - 1] ?? "").split(object_Tag)[0] ?? ""
   return object_Categories[verb.replace(names_Number, "")] ?? object_Process
+}
+//__________________
+export function object_category_command (command :string) :string {
+  return object_Categories[names_words(command)[0] ?? ""] ?? object_Process
+}
+//__________________
+export type object_Member = { name :string[], target :string }
+export function object_categories (members :object_Member[]) :Map<object_Member, string> {
+  const order      = [...new Set([...Object.values(object_Categories), object_Process])]
+  const namespaces = new Map<string, string>()
+  for (const member of members) {
+    if (member.name.length < 2) continue
+    const first    = member.name[0] ?? ""
+    const category = object_category_command(member.target)
+    const existing = namespaces.get(first)
+    if (existing === undefined || order.indexOf(category) < order.indexOf(existing)) namespaces.set(first, category)
+  }
+  return new Map(members.map((member) => [member, member.name.length < 2 ? object_category_command(member.target) : namespaces.get(member.name[0] ?? "") ?? object_Process]))
 }
 
 
@@ -66,15 +85,26 @@ export function object_namespace (ast :astTF, id :Id) :string | null {
   return atf_source(ast, 0, label.location as Location)
 }
 //__________________
+export function object_declaration (ast :astTF, id :Id) :string | null {
+  if (!("type" in atf_statement(ast, id))) return null
+  const name = modules_declaration(ast, id)
+  return name === undefined ? null : atf_source(ast, 0, name.location as Location)
+}
+//__________________
 export function object_declare (target :astTF, declared :astTF) :void {
   const statements :Id[]= []
   const namespaces = new Map<string, Id>()
+  const types      = new Set<string>()
   for (let current = atf_module(target, 0).body; current !== undefined; current = atf_statement_next(target, current)) {
     statements.push(current)
     const name = object_namespace(target, current)
     if (name !== null) namespaces.set(name, current)
+    const type = object_declaration(target, current)
+    if (type !== null) types.add(type)
   }
   for (let current = atf_module(declared, 0).body; current !== undefined; current = atf_statement_next(declared, current)) {
+    const type = object_declaration(declared, current)
+    if (type !== null && types.has(type)) continue
     const name     = object_namespace(declared, current)
     const existing = name === null ? undefined : namespaces.get(name)
     if (existing !== undefined && name === names_Function.namespace) continue
@@ -157,9 +187,13 @@ export function object_aliases (ast :astTF, module :Id, members :object_Alias[],
   return result
 }
 //__________________
-export function object_type (config :object_Config, name :string) :string | null {
-  if (!name.startsWith(config.handle) || name === config.handle) return null
-  return names_Members[name.slice(config.handle.length)] ?? null
+export function object_type (config :object_Config, name :string, tags :string[]) :string | null {
+  if (name === config.handle) return null
+  const vendor = names_vendor(config.handle, tags) ?? ""
+  const handle = config.handle.slice(0, config.handle.length - vendor.length)
+  const member = name.endsWith(vendor) ? name.slice(0, name.length - vendor.length) : name
+  if (!member.startsWith(handle) || member === handle) return null
+  return names_Members[member.slice(handle.length)] ?? null
 }
 
 
@@ -205,7 +239,7 @@ export function object_create (spec :astTF, tags :string[], config :object_Confi
         }
         const entry = Object.values(atf_type(spec, (statement.type as { id :Id }).id))[0] as { name ?:Identifier }
         const name  = entry.name === undefined ? "" : object_name(spec, source, entry.name)
-        const type  = object_type(config, name)
+        const type  = object_type(config, name, tags)
         if (name === config.handle) handle = atf_copy_statement(spec, source, result, module, current)
         else if (type === flags_Flags) types.push(...flags_create(spec, source, (statement.type as { id :Id }).id, tags, result, module))
         else if (type !== null) {
@@ -239,8 +273,9 @@ export function object_create (spec :astTF, tags :string[], config :object_Confi
     })
     if (declared.length > 0) subtypes.push({ name: [names_Function.namespace], target: [names_Subject, ...config.object, names_Function.namespace] })
     const fields :Id[]= subtypes.length === 0 ? [] : [header_label(result, module, object_Subtypes), ...object_aliases(result, module, subtypes, 1)]
+    const categories = object_categories(members)
     for (const category of new Set([...Object.values(object_Categories), object_Process])) {
-      const group = members.filter((member) => object_category(member.name) === category)
+      const group = members.filter((member) => categories.get(member) === category)
       if (group.length === 0) continue
       fields.push(header_label(result, module, category))
       fields.push(...object_aliases(result, module, group.map((member) => ({ name: member.name, target: [object_Namespace, member.target] })), 1))

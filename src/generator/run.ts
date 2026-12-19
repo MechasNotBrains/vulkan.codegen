@@ -18,7 +18,11 @@ import { object_header, module_header, module_sections, module_groups, header_me
 import { modules_registry, modules_members, modules_members_submodules, modules_Paths, modules_Submodules, modules_Separator, type modules_Key } from "./modules"
 import { instance_Config } from "./object/instance"
 import { surface_Config, surface_Key } from "./object/surface"
+import { swapchain_Config, swapchain_Key } from "./object/swapchain"
+import { image_Config, image_Key } from "./object/image"
+import { semaphore_Config, semaphore_Key, fence_Config, fence_Key, event_Config, event_Key } from "./object/sync"
 import { physical_Config, physical_Key } from "./object/physical"
+import { logical_Config, logical_Key } from "./object/logical"
 import { result_module } from "./object/result"
 import { functions_module, functions_convert } from "./functions"
 import { constants_names, constants_declare } from "./constants"
@@ -44,7 +48,7 @@ export const dir_cache = [...dir_bin, ".cache"]
 export const generator_Prefix = "[mvulkan]"
 export const generator_Output = join(...dir_cache, "mvulkan", "vulkan.atf")
 export const generator_Declared :(modules_Key)[]= ["application", "result", "validation", "extensions", "allocator"]
-export const generator_Listed   :modules_Key[]= ["device", "command"]
+export const generator_Listed   :modules_Key[]= ["device", "command", "image", "memory", "attachment", "sync"]
 //__________________
 export function generator_error (...message :string[]) :void { console.error(generator_Prefix, "Error:", ...message) }
 
@@ -116,30 +120,54 @@ export function generator_run (
   const object     = object_create(ast, tags, instance_Config)
   generator_module_convert(object, handles, tags, owners, constants, defines, structures)
   const surface    = object_create(ast, tags, surface_Config)
-  object_declare(surface, declare_module(ast, [], surface_Key, tags, owners, handles))
+  object_declare(surface, declare_module(ast, declare_names(surface_Key), surface_Key, tags, owners, handles))
   generator_module_convert(surface, handles, tags, owners, constants, defines, structures)
+  const swapchain  = object_create(ast, tags, swapchain_Config)
+  object_declare(swapchain, declare_module(ast, declare_names(swapchain_Key), swapchain_Key, tags, owners, handles))
+  generator_module_convert(swapchain, handles, tags, owners, constants, defines, structures)
   const physical   = object_create(ast, tags, physical_Config)
   object_declare(physical, declare_module(ast, [], physical_Key, tags, owners, handles))
   generator_module_convert(physical, handles, tags, owners, constants, defines, structures)
-  const objects    = { [physical_Key]: physical }
+  const logical    = object_create(ast, tags, logical_Config)
+  object_declare(logical, declare_module(ast, [], logical_Key, tags, owners, handles))
+  generator_module_convert(logical, handles, tags, owners, constants, defines, structures)
+  const image      = object_create(ast, tags, image_Config)
+  object_declare(image, declare_module(ast, declare_names(image_Key), image_Key, tags, owners, handles))
+  generator_module_convert(image, handles, tags, owners, constants, defines, structures)
+  const semaphore  = object_create(ast, tags, semaphore_Config)
+  object_declare(semaphore, declare_module(ast, [], semaphore_Key, tags, owners, handles))
+  generator_module_convert(semaphore, handles, tags, owners, constants, defines, structures)
+  const fence      = object_create(ast, tags, fence_Config)
+  object_declare(fence, declare_module(ast, [], fence_Key, tags, owners, handles))
+  generator_module_convert(fence, handles, tags, owners, constants, defines, structures)
+  const event      = object_create(ast, tags, event_Config)
+  object_declare(event, declare_module(ast, [], event_Key, tags, owners, handles))
+  generator_module_convert(event, handles, tags, owners, constants, defines, structures)
+  const objects    = { [physical_Key]: physical, [logical_Key]: logical, [image_Key]: image, [semaphore_Key]: semaphore, [fence_Key]: fence, [event_Key]: event }
   const functions  = functions_module(ast, tags, owners)
   generator_module_convert(functions, handles, tags, owners, constants, defines, structures)
   const typesAst   = types_module(ast, tags)
   atf_pragma_filter(typesAst, object_Pragmas)
   const declared   = generator_declare(ast, generator_Declared, tags, owners, handles, constants, defines, structures, objects)
   for (const module of [typesAst, functions, ...Object.values(declared)]) module_sections(module, 0, module_groups(module, 0))
-  const generated  = { types: typesAst, instance: object, surface, functions, ...declared, ...objects }
+  const generated  = { types: typesAst, instance: object, surface, swapchain, functions, ...declared, ...objects }
   const registry   = modules_registry(generated)
   const members    = modules_members_submodules(Object.fromEntries(Object.entries(generated).map(([key, module]) => [key, modules_members(module as astTF)])))
   const unresolved = [...new Set([
     ...object_header(object, 0, instance_Config.handle, tags, registry),
     ...object_header(surface, 0, surface_Config.handle, tags, registry),
+    ...object_header(swapchain, 0, swapchain_Config.handle, tags, registry),
     ...object_header(physical, 0, physical_Config.handle, tags, registry),
+    ...object_header(logical, 0, logical_Config.handle, tags, registry),
+    ...object_header(image, 0, image_Config.handle, tags, registry),
+    ...object_header(semaphore, 0, semaphore_Config.handle, tags, registry),
+    ...object_header(fence, 0, fence_Config.handle, tags, registry),
+    ...object_header(event, 0, event_Config.handle, tags, registry),
     ...[functions, ...Object.values(declared)].flatMap((module) => module_header(module, 0, registry)),
     ...Object.values(generated).flatMap((module) => header_members_unresolved(module, 0, members)),
   ])].sort()
   if (unresolved.length > 0) generator_error("Names that no module declares:", unresolved.join(", "))
-  for (const module of [typesAst, functions, ...Object.values(declared), object, surface, physical]) {
+  for (const module of [typesAst, functions, ...Object.values(declared), object, surface, swapchain, physical, logical, image, semaphore, fence, event]) {
     const written = generator_module_write(root, output, outdir, module)
     if (written !== 0) return written
   }
@@ -164,7 +192,7 @@ export function generator_declare (
   const listed   = generator_expand(generator_Listed)
   const expanded = [...generator_expand(keys), ...listed].filter((key) => objects[key] === undefined)
   const modules  = Object.fromEntries(expanded.map((key) => [key, declare_module(ast, declare_names(key), key, tags, owners, handles)]))
-  for (const key of listed) if (modules[key] !== undefined && atf_module(modules[key] as astTF, 0).body === undefined) delete modules[key]
+  for (const key of listed) if (modules[key] !== undefined && modules_Submodules[key] === undefined && atf_module(modules[key] as astTF, 0).body === undefined) delete modules[key]
   const declared = defines_declare(ast, tags, constants_declare(ast, tags, modules))
   for (const module of Object.values(declared)) if (module !== undefined) generator_module_convert(module, handles, tags, owners, constants, defines, structures)
   const children = { ...declared, ...objects }

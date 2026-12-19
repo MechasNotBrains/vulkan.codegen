@@ -132,6 +132,101 @@ describe("mvulkan.generator | run", () => {
     expect(code).toContain("alias destroy = C.vkDestroySurfaceKHR\n")
   })
 
+  it("generates the image module with SampleCount and SampleCounts", () => {
+    const code = readFileSync(minim("image.atf"), "utf8")
+    expect(code).toContain("type SampleCount {.backing:i32.}= enum\n")
+    expect(code).toContain("type SampleCounts = vk.Flags32[vk.image.SampleCount]\n")
+  })
+
+  it("prefixes compression fixed rate values with b", () => {
+    expect(readFileSync(minim("image.atf"), "utf8")).toContain("  b1bpc = 0")
+  })
+
+  it("remaps the image create flags that start with a digit", () => {
+    const code = readFileSync(minim("image.atf"), "utf8")
+    expect(code).toContain("  array2d_compatible = ")
+    expect(code).toContain("  view2d_compatible = ")
+  })
+
+  it("declares ColorSpace in the surface module", () => {
+    expect(readFileSync(minim("surface.atf"), "utf8")).toContain("type ColorSpace {.backing:i32.}= enum\n")
+  })
+
+  it("declares Format in the image module", () => {
+    expect(readFileSync(minim("image.atf"), "utf8")).toContain("type Format {.backing:i32.}= enum\n")
+  })
+
+  it("declares Alpha and Alphas in the surface module", () => {
+    const code = readFileSync(minim("surface.atf"), "utf8")
+    expect(code).toContain("type Alpha {.backing:i32.}= enum\n")
+    expect(code).toContain("type Alphas = vk.Flags32[vk.surface.Alpha]\n")
+  })
+
+  it("declares Mode in the surface module", () => {
+    expect(readFileSync(minim("surface.atf"), "utf8")).toContain("type Mode {.backing:i32.}= enum\n")
+  })
+
+  it("generates the swapchain object with its handle, create args, create and destroy", () => {
+    const code = readFileSync(minim("swapchain.atf"), "utf8")
+    expect(code).toContain("type Swapchain {.backing:u64.}= enum\n")
+    expect(code).toContain("alias create_args = ")
+    expect(code).toContain("  alias create = C.vkCreateSwapchainKHR\n")
+    expect(code).toContain("  alias destroy = C.vkDestroySwapchainKHR\n")
+  })
+
+  it("generates the semaphore object in the sync module with its handle, create args, create and destroy", () => {
+    const code = readFileSync(minim("sync/semaphore.atf"), "utf8")
+    expect(code).toContain("type Semaphore {.backing:u64.}= enum\n")
+    expect(code).toContain("alias create_args = ")
+    expect(code).toContain("  alias create = C.vkCreateSemaphore\n")
+    expect(code).toContain("  alias destroy = C.vkDestroySemaphore\n")
+    expect(readFileSync(minim("sync.atf"), "utf8")).toContain("alias Semaphore = semaphore.Semaphore\n")
+  })
+
+  it("generates the image object with its handle, create args, create and destroy", () => {
+    const code = readFileSync(minim("image.atf"), "utf8")
+    expect(code).toContain("type Image {.backing:u64.}= enum\n")
+    expect(code).toContain("alias create_args = ")
+    expect(code).toContain("  alias create = C.vkCreateImage\n")
+    expect(code).toContain("  alias destroy = C.vkDestroyImage\n")
+    expect(code).toContain("type View {.backing:u64.}= enum\n")
+  })
+
+  it("generates the logical device object with create, destroy, queue and queue2", () => {
+    const code = readFileSync(minim("device/logical.atf"), "utf8")
+    expect(code).toContain("  alias create = C.vkCreateDevice\n")
+    expect(code).toContain("  alias destroy = C.vkDestroyDevice\n")
+    expect(code).toContain("  alias queue = C.vkGetDeviceQueue\n")
+    expect(code).toContain("  alias queue2 = C.vkGetDeviceQueue2\n")
+  })
+
+  it("leaves True and False out of the base module", () => {
+    const code = readFileSync(minim(modules_Paths.base), "utf8")
+    expect(code).not.toContain("const True")
+    expect(code).not.toContain("const False")
+  })
+
+  it("declares Bool as a packed object in the types module", () => {
+    expect(readFileSync(minim(modules_Paths.types), "utf8")).toContain("type Bool {.packed:u32.}= object\n")
+  })
+
+  it("declares Size and Size3 in the types module", () => {
+    const code = readFileSync(minim(modules_Paths.types), "utf8")
+    expect(code).toContain("type Size {.extern.}= object\n")
+    expect(code).toContain("type Size3 {.extern.}= object\n")
+  })
+
+  it("generates the memory module with its handle and types", () => {
+    const code = readFileSync(minim("memory.atf"), "utf8")
+    expect(code).toContain("type Memory {.backing:u64.}= enum\n")
+    expect(code).toContain("type Type {.extern.}= object\n")
+    expect(code).toContain("const types_max ")
+  })
+
+  it("aliases the image module to itself inside vk", () => {
+    expect(readFileSync(minim("image.atf"), "utf8")).toContain("  alias image = This\n")
+  })
+
   it("declares the platform types of the surface inside the namespace of their platform", () => {
     const code = readFileSync(minim("surface.atf"), "utf8")
     expect(code).toContain("\nnamespace ohos:\n")

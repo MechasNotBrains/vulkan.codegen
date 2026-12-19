@@ -58,6 +58,12 @@ describe("mvulkan.generator.types | platform declare", () => {
     expect(tests_rendered(ast)).toContain("type VisualID = c_uint")
   })
 
+  it("declares the win32 HANDLE as a pointer to any", () => {
+    const ast = module_create(["HANDLE"])
+    platform_declare(ast, 0)
+    expect(tests_rendered(ast)).toContain("type HANDLE = ptr any")
+  })
+
   it("declares a pointer platform type as a pointer to any", () => {
     const ast = module_create(["HMONITOR"])
     platform_declare(ast, 0)

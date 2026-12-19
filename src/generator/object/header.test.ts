@@ -131,6 +131,17 @@ describe("mvulkan.generator.object | header path", () => {
     object_header(ast, module, "VkPhysicalDevice", [], modules_registry({}))
     expect(tests_rendered(ast)).toContain("  namespace device:\n    alias physical = This\n    alias Physical = This.Physical\n")
   })
+
+  it("must import parent module symbols into the nested namespace", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "device/physical.atf", source: "" })
+    atf_module(ast, module).body = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, {
+      name     : atf_add_identifier(ast, module, "value"),
+      dataType : atf_add_expression_affix_dot(ast, module, ["vk", "device", "gizmo_count"]),
+    }) } })
+    object_header(ast, module, "VkPhysicalDevice", [], modules_registry({}))
+    expect(tests_rendered(ast)).toContain("  namespace device:\n    alias physical = This\n    alias Physical = This.Physical\n    from ../device import gizmo_count\n")
+  })
 })
 
 
