@@ -9,10 +9,10 @@ import {
   atf_create, atf_add_module, atf_add_identifier, atf_add_type, atf_add_procedure, atf_add_statement,
   atf_add_binding, atf_statement_chain, atf_source, atf_statement, atf_type, atf_alias, atf_expression, atf_module,
   atf_pragma_find, atf_pragma, atf_add_pragma_key, atf_add_expression_identifier, atf_pragma_filter, atf_comment,
-  atf_add_pragma, atf_add_expression_literal, atf_add_expression_type, atf_source,
+  atf_add_pragma, atf_add_expression_literal, atf_add_expression_type, atf_source, atf_add_expression_namespace,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { object_create, object_Pragmas, object_member, object_member_unique, object_category, object_handle, object_declare } from "./create"
+import { object_create, object_Pragmas, object_member, object_member_unique, object_pointer_name, object_platform, object_category, object_handle, object_declare } from "./create"
 import { names_path } from "../names"
 import { tests_rendered } from "../tests"
 import { instance_Config } from "./instance"
@@ -143,6 +143,38 @@ describe("mvulkan.generator.object | declare", () => {
     expect(code.indexOf("spin")).toBeLessThan(code.indexOf("turn"))
     expect(code.indexOf("turn")).toBeLessThan(code.indexOf("wobble"))
   })
+
+  it("must skip the declared Fn namespace when the object has one", () => {
+    const target = atf_create()
+    const module = atf_add_module(target, { path: "gizmo.atf", source: "" })
+    const spin   = atf_add_statement(target, { variable: { id: atf_add_binding(target, { name: atf_add_identifier(target, module, "spin") }) } })
+    atf_module(target, module).body = atf_add_statement(target, { expression: { id: atf_add_expression_namespace(target, module, "Fn", spin) } })
+    const declared = atf_create()
+    const source   = atf_add_module(declared, { path: "gizmo.atf", source: "" })
+    const turn     = atf_add_statement(declared, { variable: { id: atf_add_binding(declared, { name: atf_add_identifier(declared, source, "turn") }) } })
+    const wobble   = atf_add_statement(declared, { variable: { id: atf_add_binding(declared, { name: atf_add_identifier(declared, source, "wobble") }) } })
+    atf_module(declared, source).body = atf_statement_chain(declared, [atf_add_statement(declared, { expression: { id: atf_add_expression_namespace(declared, source, "Fn", turn) } }), wobble])
+    object_declare(target, declared)
+    const code = tests_rendered(target)
+    expect(code.split("namespace Fn").length - 1).toBe(1)
+    expect(code).not.toContain("turn")
+    expect(code).toContain("wobble")
+  })
+
+  it("must add the contents of a declared namespace to the object namespace with the same name", () => {
+    const target = atf_create()
+    const module = atf_add_module(target, { path: "gizmo.atf", source: "" })
+    const spin   = atf_add_statement(target, { variable: { id: atf_add_binding(target, { name: atf_add_identifier(target, module, "spin") }) } })
+    atf_module(target, module).body = atf_add_statement(target, { expression: { id: atf_add_expression_namespace(target, module, "features", spin) } })
+    const declared = atf_create()
+    const source   = atf_add_module(declared, { path: "gizmo.atf", source: "" })
+    const turn     = atf_add_statement(declared, { variable: { id: atf_add_binding(declared, { name: atf_add_identifier(declared, source, "turn") }) } })
+    atf_module(declared, source).body = atf_add_statement(declared, { expression: { id: atf_add_expression_namespace(declared, source, "features", turn) } })
+    object_declare(target, declared)
+    const code = tests_rendered(target)
+    expect(code.split("namespace features").length - 1).toBe(1)
+    expect(code.indexOf("spin")).toBeLessThan(code.indexOf("turn"))
+  })
 })
 
 
@@ -258,6 +290,22 @@ describe("mvulkan.generator.object | create", () => {
     expect(code).not.toContain("C.vkCreateInstanceKHR\n")
   })
 
+  it("must give the platform of a platform module path", () => {
+    expect(object_platform("vulkan/platform/ohos.atf")).toBe("ohos")
+  })
+
+  it("must give no platform for any other module path", () => {
+    expect(object_platform("vulkan/commands.atf")).toBeNull()
+  })
+
+  it("must put the member of a platform command inside the namespace of its platform", () => {
+    const spec     = spec_create()
+    const platform = atf_add_module(spec, { path: "vulkan/platform/gizmo.atf", source: "" })
+    atf_module(spec, platform).body = atf_add_statement(spec, { procedure: { id: atf_add_procedure(spec, { name: atf_add_identifier(spec, platform, "vkResetInstance"), impure: true }) } })
+    const code = tests_rendered(object_create(spec, Tags, instance_Config))
+    expect(code).toContain("  namespace gizmo:\n    alias reset = C.vkResetInstance\n")
+  })
+
   it("must keep the vendor tag of a command whose member name is taken", () => {
     const code = tests_rendered(object_create(spec_create(["vkCreateInstanceKHR"]), Tags, instance_Config))
     expect(code).toContain("alias create = C.vkCreateInstance\n")
@@ -280,6 +328,16 @@ describe("mvulkan.generator.object | create", () => {
       "  type ProcGet = proc () :void\n"
     )
     expect(code).not.toContain("type CreateDevice")
+  })
+
+  it("must join the words of a member into a function pointer name, vendor tag included", () => {
+    expect(object_pointer_name(["surface", "capabilities", "get2_ext"])).toBe("SurfaceCapabilitiesGet2Ext")
+  })
+
+  it("must name the function pointer of a command after its member, vendor tag included", () => {
+    const code = tests_rendered(object_create(spec_create(["vkCreateInstanceKHR"], ["PFN_vkCreateInstance", "PFN_vkCreateInstanceKHR"]), Tags, instance_Config))
+    expect(code).toContain("  type Create = proc () :void\n")
+    expect(code).toContain("  type CreateKhr = proc () :void\n")
   })
 
   it("must skip function pointers of other commands", () => {
@@ -380,6 +438,11 @@ describe("mvulkan.generator.object | create", () => {
 
   it("must add the vendor tag to a member name that is taken", () => {
     expect(object_member_unique([{ name: ["surface", "get2"] }], ["surface", "get2"], "EXT")).toEqual(["surface", "get2_ext"])
+  })
+
+  it("must categorize a verb with a vendor tag like the verb", () => {
+    expect(object_category(["surface", "capabilities", "get2_ext"])).toBe("Access Helpers")
+    expect(object_category(["cooperative", "matrix", "properties", "get_nv"])).toBe("Access Helpers")
   })
 
   it("must categorize a numbered verb like the verb", () => {

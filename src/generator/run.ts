@@ -12,17 +12,19 @@ import { extensions_add } from "./types/extensions"
 import { pointers_convert } from "./types/pointers"
 import { defaults_convert } from "./types/defaults"
 import { lengths_convert } from "./types/lengths"
-import { names_rename, names_owners, names_commands, names_structures, names_platforms, names_Qualifiers, names_Presentation } from "./names"
+import { names_rename, names_owners, names_commands, names_structures, names_platforms, names_Qualifiers, names_Presentation, names_collisions, names_Tagged, names_platform_types, names_Platforms } from "./names"
 import { object_create, object_declare, object_Pragmas } from "./object/create"
 import { object_header, module_header, module_sections, module_groups, header_members_unresolved } from "./object/header"
 import { modules_registry, modules_members, modules_members_submodules, modules_Paths, modules_Submodules, modules_Separator, type modules_Key } from "./modules"
 import { instance_Config } from "./object/instance"
+import { surface_Config, surface_Key } from "./object/surface"
 import { physical_Config, physical_Key } from "./object/physical"
 import { result_module } from "./object/result"
 import { functions_module, functions_convert } from "./functions"
 import { constants_names, constants_declare } from "./constants"
 import { defines_names, defines_declare } from "./types/defines"
 import { templates_convert } from "./templates"
+import { platform_declare } from "./types/platform"
 import { nullable_convert } from "./types/nullable"
 import { python_find } from "./tools"
 import {
@@ -105,12 +107,17 @@ export function generator_run (
   types_convert(ast)
   defaults_convert(ast)
   const tags       = generator_tags(ast)
+  for (const name of names_collisions(ast, tags)) names_Tagged.add(name)
+  for (const [name, platform] of names_platform_types(ast)) names_Platforms.set(name, platform)
   const owners     = new Map([...names_commands(ast, handles, tags), ...names_owners(ast, handles, tags)])
   const constants  = constants_names(ast)
   const defines    = defines_names(ast)
   const structures = names_structures(ast, tags)
   const object     = object_create(ast, tags, instance_Config)
   generator_module_convert(object, handles, tags, owners, constants, defines, structures)
+  const surface    = object_create(ast, tags, surface_Config)
+  object_declare(surface, declare_module(ast, [], surface_Key, tags, owners, handles))
+  generator_module_convert(surface, handles, tags, owners, constants, defines, structures)
   const physical   = object_create(ast, tags, physical_Config)
   object_declare(physical, declare_module(ast, [], physical_Key, tags, owners, handles))
   generator_module_convert(physical, handles, tags, owners, constants, defines, structures)
@@ -121,17 +128,18 @@ export function generator_run (
   atf_pragma_filter(typesAst, object_Pragmas)
   const declared   = generator_declare(ast, generator_Declared, tags, owners, handles, constants, defines, structures, objects)
   for (const module of [typesAst, functions, ...Object.values(declared)]) module_sections(module, 0, module_groups(module, 0))
-  const generated  = { types: typesAst, instance: object, functions, ...declared, ...objects }
+  const generated  = { types: typesAst, instance: object, surface, functions, ...declared, ...objects }
   const registry   = modules_registry(generated)
   const members    = modules_members_submodules(Object.fromEntries(Object.entries(generated).map(([key, module]) => [key, modules_members(module as astTF)])))
   const unresolved = [...new Set([
     ...object_header(object, 0, instance_Config.handle, tags, registry),
+    ...object_header(surface, 0, surface_Config.handle, tags, registry),
     ...object_header(physical, 0, physical_Config.handle, tags, registry),
     ...[functions, ...Object.values(declared)].flatMap((module) => module_header(module, 0, registry)),
     ...Object.values(generated).flatMap((module) => header_members_unresolved(module, 0, members)),
   ])].sort()
   if (unresolved.length > 0) generator_error("Names that no module declares:", unresolved.join(", "))
-  for (const module of [typesAst, functions, ...Object.values(declared), object, physical]) {
+  for (const module of [typesAst, functions, ...Object.values(declared), object, surface, physical]) {
     const written = generator_module_write(root, output, outdir, module)
     if (written !== 0) return written
   }
@@ -183,6 +191,7 @@ export function generator_module_convert (
   pointers_convert(module)
   templates_convert(module)
   names_rename(module, handles, tags, owners, constants, defines, structures)
+  platform_declare(module, 0)
   atf_pragma_filter(module, object_Pragmas)
   functions_convert(module)
 }

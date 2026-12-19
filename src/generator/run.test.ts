@@ -126,6 +126,30 @@ describe("mvulkan.generator | run", () => {
     expect(readFileSync(minim("device/physical.atf"), "utf8")).toContain("type Properties {.extern.}= object\n")
   })
 
+  it("generates the surface module with its handle and destroy", () => {
+    const code = readFileSync(minim("surface.atf"), "utf8")
+    expect(code).toContain("type Surface {.backing:u64.}= enum\n")
+    expect(code).toContain("alias destroy = C.vkDestroySurfaceKHR\n")
+  })
+
+  it("declares the platform types of the surface inside the namespace of their platform", () => {
+    const code = readFileSync(minim("surface.atf"), "utf8")
+    expect(code).toContain("\nnamespace ohos:\n")
+    expect(code).toContain("\n  type CreateInfo {.extern.}= object\n")
+  })
+
+  it("declares the platform types the physical device uses", () => {
+    const code = readFileSync(minim("device/physical.atf"), "utf8")
+    expect(code).toContain("type Display {.opaque.}= object")
+    expect(code).toContain("type VisualID = c_uint")
+  })
+
+  it("keeps the vendor tag of a type whose name is taken", () => {
+    const code = readFileSync(minim("device/logical.atf"), "utf8")
+    expect(code.split("type FaultInfo ").length - 1).toBe(1)
+    expect(code).toContain("type FaultInfoEXT ")
+  })
+
   it("generates the queue types", () => {
     const code = readFileSync(minim("device/queue.atf"), "utf8")
     expect(code).toContain("namespace family:\n  type Properties {.extern.}= object\n")

@@ -118,6 +118,7 @@ export function declare_alias_same (spec :astTF, source :Id, type :Id, path :str
 //__________________
 export function declare_derived (spec :astTF, key :modules_Key, tags :string[], handles :string[] = []) :declare_Derived[] {
   const result :declare_Derived[]= []
+  const seen   = new Set<string>()
   const names  = names_handles(handles, tags)
   const [parent, child] = key.split(modules_Separator)
   const submodules = modules_Submodules[parent ?? ""] ?? []
@@ -133,6 +134,9 @@ export function declare_derived (spec :astTF, key :modules_Key, tags :string[], 
       if (!name.startsWith(names_Type) || name in names_Types) continue
       const path   = names_type(name, tags)
       if (declare_alias_same(spec, source, statement.type.id, path, tags)) continue
+      const dotted = path.join(".")
+      if ("alias" in atf_type(spec, statement.type.id) && seen.has(dotted)) continue
+      seen.add(dotted)
       const member = declare_member(names, handles, name)
       const inner  = member === null ? (path[2] ?? "").toLowerCase() : member.path[0]
       if (child !== undefined) {

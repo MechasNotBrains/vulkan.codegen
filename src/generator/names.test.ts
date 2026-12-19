@@ -13,7 +13,7 @@ import {
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import {
-  names_path, names_type, names_parent, names_words, names_handles, names_commands, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
+  names_path, names_type, names_parent, names_words, names_collisions, names_Tagged, names_Platforms, names_platform_types, names_rename_type, names_kinds, names_handles, names_commands, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
   names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_define, names_Arguments, names_enum_values, names_structures, names_Paths, names_platforms, names_Presentation, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values, names_Phrases, names_Types, names_Namespaces,
 } from "./names"
 import { tests_rendered } from "./tests"
@@ -113,6 +113,53 @@ describe("mvulkan.generator.names | rename", () => {
     ;(atf_type(ast, expression.type.id) as { primitive :{ optional ?:boolean } }).primitive.optional = true
     names_rename(ast, Handles, Tags)
     expect(tests_rendered(ast)).toContain(":?vk.ThingStuffKind")
+  })
+
+  it("lists the type field of a struct that also has sType", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "vulkan/structs.atf", source: "" })
+    const ids    = ["sType", "type"].map((name) => atf_add_binding(ast, { name: atf_add_identifier(ast, module, name), field: true }))
+    const fields = atf_statement_chain(ast, ids.map((id) => atf_add_statement(ast, { variable: { id } })))
+    atf_module(ast, module).body = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkGizmoData"), keyword: atf_add_identifier(ast, module, "struct"), fields } }) } })
+    expect([...names_kinds(ast, module)]).toEqual([ids[1]])
+  })
+
+  it("lists no type field of a struct without sType", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "vulkan/structs.atf", source: "" })
+    const fields = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "type"), field: true }) } })
+    atf_module(ast, module).body = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkGizmoSize"), keyword: atf_add_identifier(ast, module, "struct"), fields } }) } })
+    expect(names_kinds(ast, module).size).toBe(0)
+  })
+
+  it("must rename the type field of a struct that also has sType to kind", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "vulkan/structs.atf", source: "" })
+    const fields = atf_statement_chain(ast, ["sType", "type"].map((name) => atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, name), field: true }) } })))
+    atf_module(ast, module).body = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkGizmoData"), keyword: atf_add_identifier(ast, module, "struct"), fields } }) } })
+    names_rename(ast, Handles, Tags)
+    const code = tests_rendered(ast)
+    expect(code).toContain("  type")
+    expect(code).toContain("  kind")
+  })
+
+  it("gives the renamed path of a spec type", () => {
+    expect(names_rename_type("VkThingStuffKind", new Map(), Tags, new Map())).toEqual(["vk", "ThingStuffKind"])
+  })
+
+  it("gives no path for a name that is not a spec type", () => {
+    expect(names_rename_type("u32", new Map(), Tags, new Map())).toBeNull()
+  })
+
+  it("must rename the element type of an array", () => {
+    const ast     = atf_create()
+    const module  = atf_add_module(ast, { path: "vulkan/structs.atf", source: "" })
+    const element = atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "VkThingStuffKind") } })
+    const array   = atf_add_type(ast, { array: { element, length: atf_add_expression_identifier(ast, module, "count") } })
+    const binding = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "kinds"), dataType: atf_add_expression_type(ast, array) })
+    atf_module(ast, module).body = atf_add_statement(ast, { variable: { id: binding } })
+    names_rename(ast, Handles, Tags)
+    expect(tests_rendered(ast)).toContain("vk.ThingStuffKind]")
   })
 
   it("must rename structure type values with the names of the structure type enum", () => {
@@ -362,6 +409,47 @@ describe("mvulkan.generator.names | structures", () => {
 
   it("must give no names when the spec has no structure type enum", () => {
     expect(names_structures(atf_create(), ["EXT"]).size).toBe(0)
+  })
+})
+
+
+describe("mvulkan.generator.names | collisions", () => {
+  function spec_create (types :{ name :string, alias ?:string }[]) :astTF {
+    const spec   = atf_create()
+    const module = atf_add_module(spec, { path: "vulkan/structs.atf", source: "" })
+    atf_module(spec, module).body = atf_statement_chain(spec, types.map((type) => atf_add_statement(spec, { type: { id: atf_add_type(spec, type.alias === undefined
+      ? { object: { name: atf_add_identifier(spec, module, type.name), keyword: atf_add_identifier(spec, module, "struct") } }
+      : { alias: { name: atf_add_identifier(spec, module, type.name), target: atf_add_expression_identifier(spec, module, type.alias) } }) } })))
+    return spec
+  }
+
+  it("lists the types whose name is taken by an earlier type", () => {
+    expect(names_collisions(spec_create([{ name: "VkGizmoInfoEXT" }, { name: "VkGizmoInfoKHR" }]), Tags)).toEqual(["VkGizmoInfoKHR"])
+  })
+
+  it("lists no type aliases", () => {
+    expect(names_collisions(spec_create([{ name: "VkGizmoInfo" }, { name: "VkGizmoInfoKHR", alias: "VkGizmoInfo" }]), Tags)).toEqual([])
+  })
+
+  it("puts a platform type inside the namespace of its platform", () => {
+    names_Platforms.set("VkGizmoCreateInfoOHOS", "ohos")
+    const path = names_type("VkGizmoCreateInfoOHOS", [...Tags, "OHOS"])
+    names_Platforms.delete("VkGizmoCreateInfoOHOS")
+    expect(path).toEqual(["vk", "ohos", "GizmoCreateInfo"])
+  })
+
+  it("lists the platform of each type defined in a platform module", () => {
+    const spec   = atf_create()
+    const module = atf_add_module(spec, { path: "vulkan/platform/ohos.atf", source: "" })
+    atf_module(spec, module).body = atf_add_statement(spec, { type: { id: atf_add_type(spec, { object: { name: atf_add_identifier(spec, module, "VkGizmoCreateInfoOHOS"), keyword: atf_add_identifier(spec, module, "struct") } }) } })
+    expect([...names_platform_types(spec).entries()]).toEqual([["VkGizmoCreateInfoOHOS", "ohos"]])
+  })
+
+  it("keeps the vendor tag of a listed type", () => {
+    names_Tagged.add("VkGizmoInfoKHR")
+    const path = names_type("VkGizmoInfoKHR", Tags)
+    names_Tagged.delete("VkGizmoInfoKHR")
+    expect(path).toEqual(["vk", "GizmoInfoKHR"])
   })
 })
 

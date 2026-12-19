@@ -7,7 +7,7 @@ import { describe, it, expect } from "bun:test"
 import type { astTF, Identifier, Location } from "@heysokam/astTF"
 import {
   atf_create, atf_add_module, atf_add_statement, atf_add_type, atf_add_procedure, atf_add_identifier, atf_add_binding,
-  atf_statement_chain, atf_module, atf_source, atf_add_expression_identifier,
+  atf_statement_chain, atf_module, atf_source, atf_add_expression_identifier, atf_add_pragma,
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import { functions_module, functions_namespace, functions_namespaces, functions_declarations, functions_declarations_from, functions_owned, functions_pointer, functions_convert, functions_convert_chain, functions_Module, functions_Spec } from "./functions"
@@ -196,6 +196,16 @@ describe("mvulkan.generator | functions declarations", () => {
     const owners = new Map([["PFN_vkCreateGizmoSpin", ["vk", "gizmo", "spin"]]])
     expect(functions_declarations_from(spec, 0, Tags, owners, "gizmo", result, module).length).toBe(1)
     expect(functions_declarations_from(spec, -1, Tags, owners, "gizmo", result, module)).toEqual([])
+  })
+
+  it("must skip the function pointer of a command that is an alias of another command", () => {
+    const spec   = pointers_spec_create(["PFN_vkCreateGizmoSpin", "PFN_vkCreateGizmoSpinKHR"], names_Commands)
+    const alias  = spec.data.procedures[1]
+    if (alias !== undefined) alias.pragmas = atf_add_pragma(spec, { key: atf_add_expression_identifier(spec, 0, "alias"), value: atf_add_expression_identifier(spec, 0, "PFN_vkCreateGizmoSpin") })
+    const result = atf_create()
+    const module = atf_add_module(result, { path: "gizmo.atf", source: "" })
+    const owners = new Map([["PFN_vkCreateGizmoSpin", ["vk", "gizmo", "spin"]], ["PFN_vkCreateGizmoSpinKHR", ["vk", "gizmo", "spin"]]])
+    expect(functions_declarations_from(spec, 0, Tags, owners, "gizmo", result, module).length).toBe(1)
   })
 
   it("must list the function pointers of the spec commands", () => {

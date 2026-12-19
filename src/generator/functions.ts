@@ -5,13 +5,14 @@
 import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
 import { Id_none } from "@heysokam/astTF"
 import {
-  atf_create, atf_add_module, atf_add_identifier, atf_module, atf_statement, atf_type, atf_procedure, atf_source,
+  atf_create, atf_add_module, atf_add_identifier, atf_module, atf_statement, atf_type, atf_procedure, atf_source, atf_pragma_find,
   atf_copy_statement, atf_statement_chain, atf_add_statement, atf_add_expression_namespace, atf_add_depth, atf_statement_depth_set,
   atf_add_pragma, atf_add_type, atf_add_expression_type, atf_add_expression_identifier,
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import { modules_Paths, modules_body, modules_Submodules, modules_Separator } from "./modules"
 import { names_function, names_Commands } from "./names"
+import { object_Aliased } from "./object/create"
 
 
 //______________________________________
@@ -136,6 +137,7 @@ export function functions_declarations_from (spec :astTF, source :Id, tags :stri
     if (!("type" in statement)) continue
     const entry = atf_type(spec, statement.type.id)
     if (!("procedure" in entry)) continue
+    if (atf_pragma_find(spec, source, atf_procedure(spec, entry.procedure.id).pragmas, object_Aliased) !== null) continue
     const original = atf_source(spec, source, (atf_procedure(spec, entry.procedure.id).name as Identifier).location as Location)
     const owner    = owners.get(original)
     if (owner === undefined || !functions_owned(owner, key)) continue

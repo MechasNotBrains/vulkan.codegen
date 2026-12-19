@@ -360,7 +360,55 @@ export function names_type (
     result.push(suffix)
     rest = [...rest.slice(0, -2), (rest[rest.length - 2] ?? "") + number]
   }
-  return [...result, rest.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")]
+  const vendor   = names_Tagged.has(handle) ? names_vendor(handle, tags) ?? "" : ""
+  const platform = names_Platforms.get(handle)
+  return [...result, ...(platform === undefined ? [] : [platform]), rest.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("") + vendor]
+}
+//__________________
+export const names_Platforms = new Map<string, string>()
+export function names_platform_types (spec :astTF) :Map<string, string> {
+  const result = new Map<string, string>()
+  for (let module = 0; module < spec.data.modules.length; module++) {
+    const path = atf_module(spec, module).path
+    if (!path.startsWith(names_Platform.prefix) || !path.endsWith(names_Platform.extension)) continue
+    const platform = path.slice(names_Platform.prefix.length, path.length - names_Platform.extension.length)
+    for (let current = atf_module(spec, module).body; current !== undefined; current = atf_statement_next(spec, current)) {
+      const statement = atf_statement(spec, current)
+      if (!("type" in statement)) continue
+      const variant = Object.values(atf_type(spec, statement.type.id))[0] as { name ?:Identifier }
+      if (variant.name === undefined) continue
+      const name = atf_source(spec, module, variant.name.location as Location)
+      if (name.startsWith(names_Type)) result.set(name, platform)
+    }
+  }
+  return result
+}
+//__________________
+export const names_Tagged = new Set<string>()
+export function names_collisions (
+    spec : astTF,
+    tags : string[],
+  ) :string[] {
+  const result :string[]= []
+  const taken  = new Set<string>()
+  for (let source = 0; source < spec.data.modules.length; source++) {
+    let current = atf_module(spec, source).body
+    while (current !== undefined) {
+      const statement = atf_statement(spec, current)
+      current = (Object.values(statement)[0] as { next ?:Id }).next
+      if (!("type" in statement)) continue
+      const entry = atf_type(spec, statement.type.id)
+      if ("alias" in entry) continue
+      const variant = Object.values(entry)[0] as { name ?:Identifier }
+      if (variant.name === undefined) continue
+      const name = atf_source(spec, source, variant.name.location as Location)
+      if (!name.startsWith(names_Type)) continue
+      const path = names_type(name, tags).join(".")
+      if (taken.has(path)) result.push(name)
+      taken.add(path)
+    }
+  }
+  return result
 }
 //__________________
 export function names_function (
@@ -489,6 +537,28 @@ export function names_values (
   return result
 }
 //__________________
+export const names_Kind = { field: "type", sibling: "sType", name: "kind" }
+export function names_kinds (
+    ast    : astTF,
+    module : Id,
+  ) :Set<Id> {
+  const result = new Set<Id>()
+  atf_walk(ast, module, { type: (id) => {
+    const entry = atf_type(ast, id)
+    if (!("object" in entry)) return
+    const fields = new Map<string, Id>()
+    for (let current = entry.object.fields; current !== undefined; current = atf_statement_next(ast, current)) {
+      const statement = atf_statement(ast, current)
+      if (!("variable" in statement)) continue
+      const name = atf_binding(ast, statement.variable.id).name
+      if (name !== undefined) fields.set(atf_source(ast, module, name.location as Location), statement.variable.id)
+    }
+    const field = fields.get(names_Kind.field)
+    if (field !== undefined && fields.has(names_Kind.sibling)) result.add(field)
+  }})
+  return result
+}
+//__________________
 export function names_rename (
     ast        : astTF,
     handles    : string[],
@@ -501,6 +571,7 @@ export function names_rename (
   const names = names_handles(handles, tags)
   for (let module = 0; module < ast.data.modules.length; module++) {
     const values = names_values(ast, module)
+    const kinds  = names_kinds(ast, module)
     const top    = new Set<Id>()
     for (let current = atf_module(ast, module).body; current !== undefined; current = atf_statement_next(ast, current)) top.add(current)
     let arguments_ = new Map<string, string>()
@@ -518,6 +589,7 @@ export function names_rename (
     }, binding: (id) => {
       const binding = atf_binding(ast, id)
       if (binding.field !== true || binding.name === undefined || values.has(id)) return
+      if (kinds.has(id)) return void (binding.name = atf_add_identifier(ast, module, names_Kind.name))
       const source = atf_source(ast, module, binding.name.location as Location)
       binding.name = atf_add_identifier(ast, module, names_Fields[source] ?? names_binding_rename(names_prefix_remove(source), names_pointer(ast, module, id)))
     }, expression: (id) => {
@@ -547,13 +619,28 @@ export function names_rename (
       if (!("type" in expression)) return
       const entry = atf_type(ast, expression.type.id)
       if (!("primitive" in entry)) return
-      const source  = atf_source(ast, module, entry.primitive.name.location as Location)
-      const renamed = names.get(source) ?? names_function(source, tags, owners.get(source) ?? null) ?? (source.startsWith(names_Type) ? names_type(source.replace(names_Bits.type, names_Bits.set), tags) : null)
-      if (renamed === undefined || renamed === null) return
+      const renamed = names_rename_type(atf_source(ast, module, entry.primitive.name.location as Location), names, tags, owners)
+      if (renamed === null) return
       if (entry.primitive.optional) return void (entry.primitive.name = atf_add_identifier(ast, module, renamed.join(".")))
       const replacement = ast.data.expressions[atf_add_expression_affix_dot(ast, module, renamed)]
       if (replacement !== undefined) ast.data.expressions[id] = replacement
+    }, type: (id) => {
+      const entry = atf_type(ast, id)
+      if (!("array" in entry)) return
+      const element = atf_type(ast, entry.array.element as Id)
+      if (!("primitive" in element)) return
+      const renamed = names_rename_type(atf_source(ast, module, element.primitive.name.location as Location), names, tags, owners)
+      if (renamed !== null) element.primitive.name = atf_add_identifier(ast, module, renamed.join("."))
     }})
   }
+}
+//__________________
+export function names_rename_type (
+    source : string,
+    names  : Map<string, string[]>,
+    tags   : string[],
+    owners : Map<string, string[]>,
+  ) :string[] | null {
+  return names.get(source) ?? names_function(source, tags, owners.get(source) ?? null) ?? (source.startsWith(names_Type) ? names_type(source.replace(names_Bits.type, names_Bits.set), tags) : null)
 }
 

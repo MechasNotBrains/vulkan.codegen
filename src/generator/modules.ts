@@ -12,6 +12,7 @@ import { atf_module, atf_statement, atf_type, atf_alias, atf_procedure, atf_expr
 export const modules_Paths = {
   types       : "types.atf",
   instance    : "instance.atf",
+  surface     : "surface.atf",
   device      : "device.atf",
   command     : "command.atf",
   result      : "result.atf",

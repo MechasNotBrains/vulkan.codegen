@@ -162,6 +162,15 @@ describe("mvulkan.generator.types | declare", () => {
     expect(derived).toEqual([{ name: "VkApplicationSpinKind", path: ["spin"] }, { name: "VkApplicationWidget", path: [] }])
   })
 
+  it("must list a type alias once when two aliases get the same name", () => {
+    const spec   = atf_create()
+    const module = atf_add_module(spec, { path: "vulkan/structs.atf", source: "" })
+    const target = atf_add_statement(spec, { type: { id: atf_add_type(spec, { object: { name: atf_add_identifier(spec, module, "VkApplicationWidgets"), keyword: atf_add_identifier(spec, module, "struct") } }) } })
+    const alias  = (name :string) => atf_add_statement(spec, { type: { id: atf_add_type(spec, { alias: { name: atf_add_identifier(spec, module, name), target: atf_add_expression_identifier(spec, module, "VkApplicationWidgets") } }) } })
+    atf_module(spec, module).body = atf_statement_chain(spec, [target, alias("VkApplicationWidget"), alias("VkApplicationWidgetKHR")])
+    expect(declare_derived(spec, "application", Tags).map((entry) => entry.name)).toEqual(["VkApplicationWidgets", "VkApplicationWidget"])
+  })
+
   it("must list the types that go into a submodule", () => {
     const spec   = atf_create()
     const module = atf_add_module(spec, { path: "vulkan/structs.atf", source: "" })
