@@ -59,16 +59,33 @@ export function constants_alias (spec :astTF, module :Id, statement :Id) :string
 }
 //__________________
 export const constants_Omitted = ["VK_TRUE", "VK_FALSE"]
-export function constants_declare (spec :astTF, tags :string[], modules :Partial<Record<modules_Key, astTF>>) :Partial<Record<modules_Key, astTF>> {
+export function constants_same (spec :astTF, tags :string[], name :string, statement :Id, source :Id) :boolean {
+  const alias = constants_alias(spec, source, statement)
+  if (alias === null) return false
+  const constant = names_constant(name, tags)
+  const target   = names_constant(alias, tags)
+  return target.module === constant.module && target.name === constant.name
+}
+//__________________
+export function constants_module (spec :astTF, tags :string[], key :modules_Key, result :astTF, module :Id) :{ path :string[], id :Id }[] {
+  const listed :{ path :string[], id :Id }[]= []
+  constants_each(spec, (name, statement, source) => {
+    if (constants_Omitted.includes(name) || constants_same(spec, tags, name, statement, source)) return
+    const constant = names_constant(name, tags)
+    if (constant.module !== key) return
+    const copied = atf_copy_statement(spec, source, result, module, statement)
+    atf_binding(result, (atf_statement(result, copied).variable as { id :Id }).id).name = atf_add_identifier(result, module, constant.name)
+    listed.push({ path: constant.path ?? [], id: copied })
+  })
+  return listed
+}
+//__________________
+export function constants_declare (spec :astTF, tags :string[], modules :Partial<Record<modules_Key, astTF>>, skipped :modules_Key[] = []) :Partial<Record<modules_Key, astTF>> {
   const added = new Map<modules_Key, Id[]>()
   constants_each(spec, (name, statement, source) => {
-    if (constants_Omitted.includes(name)) return
+    if (constants_Omitted.includes(name) || constants_same(spec, tags, name, statement, source)) return
     const constant = names_constant(name, tags)
-    const alias    = constants_alias(spec, source, statement)
-    if (alias !== null) {
-      const target = names_constant(alias, tags)
-      if (target.module === constant.module && target.name === constant.name) return
-    }
+    if (skipped.includes(constant.module)) return
     let target = modules[constant.module]
     if (target === undefined) {
       target = atf_create()

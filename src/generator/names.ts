@@ -8,7 +8,7 @@ import {
   atf_add_expression_identifier, atf_procedure, atf_statement, atf_module,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { modules_Paths, modules_Owners, modules_Base, modules_Submodules, type modules_Key } from "./modules"
+import { modules_Paths, modules_Owners, modules_Base, modules_Submodules, modules_Separator, type modules_Key } from "./modules"
 
 
 //______________________________________
@@ -18,7 +18,7 @@ export const names_Subject = "vk"
 export const names_Type    = "Vk"
 //__________________
 export const names_Verbs = [
-  "get", "create", "destroy", "set", "enumerate", "acquire", "bind", "copy", "import", "reset", "release", "update",
+  "get", "create", "destroy", "set", "enumerate", "acquire", "enable", "copy", "import", "reset", "release", "update",
   "wait", "write", "allocate", "free", "register", "unregister", "map", "unmap", "merge", "build", "flush", "invalidate",
   "begin", "end", "trim", "submit", "submit2", "signal", "compile", "initialize", "uninitialize", "transition", "export",
   "shutdown", "convert", "clear", "draw", "dispatch", "push", "trace", "decompress", "execute", "blit", "fill", "resolve",
@@ -30,14 +30,27 @@ export const names_Qualifiers :Record<string, string[]>= {
   device     : ["physical"],
   properties : ["extension", "layer"],
   allocator  : ["system", "internal"],
+  enable     : ["sparse"],
+  wait       : ["idle"],
 }
 //__________________
 export const names_Implied :Record<string, string>= {
   device : "logical",
 }
 //__________________
+export const names_Submodules :Record<string, string>= {
+  physical  : "device",
+  logical   : "device",
+  queue     : "device",
+  semaphore : "sync",
+  fence     : "sync",
+  event     : "sync",
+}
+//__________________
 export const names_Words :Record<string, string>= {
   addr       : "address",
+  cmd        : "command",
+  bind       : "enable",
   allocation : "allocator",
   opaque     : "Opaque",
 }
@@ -52,6 +65,7 @@ export const names_Phrases :Record<string, string[]>= {
   "fences"                : ["sync", "fence"],
   "fence"                 : ["sync", "fence"],
   "event"                 : ["sync", "event"],
+  "command buffers"       : ["command", "buffer"],
   "message severity"      : ["severity"],
   "message type"          : ["messageType"],
   "presentation support"  : ["presentationSupport"],
@@ -78,6 +92,32 @@ export const names_Members :Record<string, string>= {
   CreateFlags : "Flags",
 }
 export const names_Parents = ["CreateInfo"]
+export const names_Info    = { pattern: /^([A-Z][A-Za-z]*)Info([0-9]*)$/, suffix: "_args", member: /_args[0-9]*$/ }
+//__________________
+export function names_member_is (member :string) :boolean {
+  return Object.values(names_Members).includes(member) || names_Info.member.test(member)
+}
+//__________________
+export function names_member (suffix :string) :string | null {
+  const listed = names_Members[suffix]
+  if (listed !== undefined) return listed
+  const found = suffix.match(names_Info.pattern)
+  if (found === null) return null
+  const name = found[1] ?? ""
+  return name.charAt(0).toLowerCase() + name.slice(1) + names_Info.suffix + (found[2] ?? "")
+}
+//__________________
+export function names_handle_member (struct :string, handles :string[], tags :string[]) :string[] | null {
+  const vendor = names_vendor(struct, tags) ?? ""
+  const base   = struct.slice(0, struct.length - vendor.length)
+  const handle = handles
+    .filter((entry) => (names_vendor(entry, tags) ?? "") === vendor && base.startsWith(entry.slice(0, entry.length - vendor.length)))
+    .sort((left, right) => right.length - left.length)[0]
+  if (handle === undefined) return null
+  const owner  = handle.slice(0, handle.length - vendor.length)
+  const member = names_member(base.slice(owner.length))
+  return member === null ? null : [...names_type(handle, tags), member]
+}
 //__________________
 export const names_Fields :Record<string, string>= {
   sType                   : "type",
@@ -100,6 +140,7 @@ export const names_Arguments :Record<string, string>= {
   major       : "M",
   minor       : "m",
   patch       : "p",
+  B           : "B",
 }
 //__________________
 export const names_Values :Record<string, string[]>= {
@@ -179,38 +220,53 @@ export function names_structures (spec :astTF, tags :string[]) :Map<string, stri
 }
 //__________________
 export const names_Types :Record<string, string[]>= {
-  VkFlags               : ["Flags32"],
-  VkBool32              : ["Bool"],
-  VkStructureType       : ["Structure"],
-  VkObjectType          : ["Object"],
-  VkExtent2D            : ["Size"],
-  VkExtent3D            : ["Size3"],
-  VkPresentModeKHR      : ["surface", "Mode"],
-  VkFormat              : ["image", "Format"],
-  VkColorSpaceKHR       : ["surface", "ColorSpace"],
-  VkSharingMode         : ["device", "queue", "SharingMode"],
-  VkSemaphore           : ["sync", "Semaphore"],
-  VkFence               : ["sync", "Fence"],
-  VkEvent               : ["sync", "Event"],
-  VkQueue               : ["device", "Queue"],
-  VkDevice              : ["device", "Logical"],
-  VkPhysicalDevice      : ["device", "Physical"],
-  VkDeviceMemory        : ["memory", "Memory"],
-  VkCommandBuffer       : ["command", "Buffer"],
-  VkResult              : ["Result"],
-  VkAllocationCallbacks : ["Allocator"],
-  VkApplicationInfo     : ["Application"],
-  VkLayerProperties     : ["validation", "Properties"],
-  VkExtensionProperties : ["extensions", "Properties"],
+  VkFlags                  : ["Flags32"],
+  VkBool32                 : ["Bool"],
+  VkStructureType          : ["Structure"],
+  VkObjectType             : ["Object"],
+  VkExtent2D               : ["Size"],
+  VkExtent3D               : ["Size3"],
+  VkPresentModeKHR         : ["surface", "Mode"],
+  VkFormat                 : ["image", "Format"],
+  VkComponentMapping       : ["image", "Components"],
+  VkComponentSwizzle       : ["image", "Swizzle"],
+  VkColorSpaceKHR          : ["surface", "ColorSpace"],
+  VkSharingMode            : ["device", "queue", "SharingMode"],
+  VkSubmitInfo             : ["device", "queue", "submit_args"],
+  VkSubmitInfo2            : ["device", "queue", "submit_args2"],
+  VkPresentInfoKHR         : ["device", "queue", "present_args"],
+  VkClearValue             : ["clear", "Value"],
+  VkClearColorValue        : ["clear", "Color"],
+  VkClearDepthStencilValue : ["clear", "DepthStencil"],
+  VkBufferMemoryBarrier    : ["buffer", "Barrier"],
+  VkBufferMemoryBarrier2   : ["buffer", "Barrier2"],
+  VkImageMemoryBarrier     : ["image", "Barrier"],
+  VkImageMemoryBarrier2    : ["image", "Barrier2"],
+  VkSemaphore              : ["sync", "Semaphore"],
+  VkFence                  : ["sync", "Fence"],
+  VkEvent                  : ["sync", "Event"],
+  VkQueue                  : ["device", "Queue"],
+  VkDevice                 : ["device", "Logical"],
+  VkPhysicalDevice         : ["device", "Physical"],
+  VkDeviceMemory           : ["memory", "Memory"],
+  VkCommandBuffer          : ["command", "Buffer"],
+  VkResult                 : ["Result"],
+  VkAllocationCallbacks    : ["Allocator"],
+  VkApplicationInfo        : ["Application"],
+  VkLayerProperties        : ["validation", "Properties"],
+  VkExtensionProperties    : ["extensions", "Properties"],
 }
 //__________________
 export type names_FlagPair = { path :string[], flag :string, flags :string, prefix ?:string }
 export const names_Flags :Record<string, names_FlagPair>= {
-  VkSampleCountFlags                  : { path: ["image"], flag: "SampleCount", flags: "SampleCounts", prefix: "b" },
-  VkImageUsageFlags                   : { path: ["image"], flag: "Usage", flags: "Usages" },
-  VkCompositeAlphaFlagsKHR            : { path: ["surface"], flag: "Alpha", flags: "Alphas" },
+  VkSampleCountFlags                  : { path: ["image"], flag: "SampleCountFlag", flags: "SampleCount", prefix: "b" },
+  VkImageUsageFlags                   : { path: ["image"], flag: "UsageFlag", flags: "Usage" },
+  VkAccessFlags                       : { path: ["memory"], flag: "AccessFlag", flags: "Access" },
+  VkPipelineStageFlags                : { path: ["pipeline"], flag: "StageFlag", flags: "Stage" },
+  VkDependencyFlags                   : { path: ["sync"], flag: "DependencyFlag", flags: "Dependency" },
+  VkCompositeAlphaFlagsKHR            : { path: ["surface"], flag: "AlphaFlag", flags: "Alpha" },
   VkDeviceQueueCreateFlags            : { path: ["device", "queue"], flag: "CreateFlag", flags: "CreateFlags" },
-  VkImageCompressionFixedRateFlagsEXT : { path: ["image"], flag: "CompressionFixedRate", flags: "CompressionFixedRates", prefix: "b" },
+  VkImageCompressionFixedRateFlagsEXT : { path: ["image"], flag: "CompressionRateFixedFlag", flags: "CompressionRateFixed", prefix: "b" },
 }
 export const names_Digit = /^[0-9]/
 //__________________
@@ -260,6 +316,25 @@ export const names_Paths :Record<string, { object :string[], verb :string[] }>= 
   vkGetPhysicalDeviceDisplayPlaneProperties2KHR : { object: ["device", "physical", "display"], verb: ["planes2"] },
   vkGetDeviceQueue                              : { object: ["device", "logical"], verb: ["queue"] },
   vkGetDeviceQueue2                             : { object: ["device", "logical"], verb: ["queue2"] },
+  vkAcquireNextImageKHR                         : { object: ["swapchain"], verb: ["next"] },
+  vkQueueWaitIdle                               : { object: ["device", "queue"], verb: ["wait"] },
+  vkDeviceWaitIdle                              : { object: ["device", "logical"], verb: ["wait"] },
+  vkCmdClearColorImage                          : { object: ["command", "clear"], verb: ["color"] },
+  vkCmdClearDepthStencilImage                   : { object: ["command", "clear"], verb: ["depthStencil"] },
+  vkCmdSetDepthBounds                           : { object: ["command", "depthBounds"], verb: ["set"] },
+  vkCmdSetDepthBoundsTestEnable                 : { object: ["command", "depthBounds"], verb: ["enable"] },
+  vkCmdSetDepthBoundsTestEnableEXT              : { object: ["command", "depthBounds"], verb: ["enable"] },
+  vkCmdSetFragmentShadingRateKHR                : { object: ["command", "shadingRate", "fragment"], verb: ["set"] },
+  vkCmdSetFragmentShadingRateEnumNV             : { object: ["command", "shadingRate", "fragment"], verb: ["set_enum"] },
+  vkCmdBindShadingRateImageNV                   : { object: ["command", "shadingRate"], verb: ["enable"] },
+  vkCmdSetShadingRateImageEnableNV              : { object: ["command", "shadingRate", "viewport"], verb: ["enable"] },
+  vkCmdSetViewportShadingRatePaletteNV          : { object: ["command", "shadingRate", "viewport", "palette"], verb: ["set"] },
+  vkCmdSetDispatchParametersARM                 : { object: ["command", "dispatchParameters"], verb: ["set"] },
+  vkCmdSetDepthTestEnable                       : { object: ["command", "depth"], verb: ["enable"] },
+  vkCmdSetDepthTestEnableEXT                    : { object: ["command", "depth"], verb: ["enable"] },
+  vkCmdSetStencilTestEnable                     : { object: ["command", "stencil"], verb: ["enable"] },
+  vkCmdSetStencilTestEnableEXT                  : { object: ["command", "stencil"], verb: ["enable"] },
+  vkCmdSetRepresentativeFragmentTestEnableNV    : { object: ["command", "representativeFragment"], verb: ["enable"] },
 }
 //__________________
 export function names_vendor (name :string, tags :string[]) :string | null {
@@ -289,7 +364,16 @@ export function names_binding_rename (name :string, pointer :boolean = false) :s
   return [...words.filter((word) => !names_Trailing.includes(word)), ...words.filter((word) => names_Trailing.includes(word))].join("_")
 }
 //__________________
-export type names_Constant = { module :modules_Key, name :string }
+export type names_Constant = { module :modules_Key, name :string, path ?:string[] }
+//__________________
+export function names_constant_submodule (words :string[], submodule :string) :names_Constant {
+  const parent = names_Submodules[submodule] ?? ""
+  const rest   = words.slice(words.indexOf(submodule) + 1)
+  const inner  = names_Namespaces[[names_Subject, parent, submodule].join(".")] ?? []
+  const path   = rest.length > 1 && inner.includes(rest[0] ?? "") ? [rest[0] ?? ""] : []
+  const name   = rest.slice(path.length).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")
+  return { module: parent + modules_Separator + submodule, path, name }
+}
 export const names_Constants :Record<string, string>= {}
 export function names_constant (
     name : string,
@@ -300,6 +384,8 @@ export function names_constant (
   if (vendor !== null) rest = rest.slice(0, rest.length - vendor.length - 1)
   const words  = rest.toLowerCase().split("_").filter((word) => word.length > 0)
   const owner  = words.find((word) => modules_Owners[word] !== undefined || word in modules_Paths)
+  const submodule = owner === undefined ? words.find((word) => names_Submodules[word] !== undefined) : undefined
+  if (submodule !== undefined) return names_constant_submodule(words, submodule)
   const module = owner === undefined ? modules_Base : modules_Owners[owner] ?? owner as modules_Key
   const kept   = words.filter((word) => word !== owner || !module.startsWith(word))
   const result = [...kept.filter((word) => !names_Trailing.includes(word)), ...kept.filter((word) => names_Trailing.includes(word))]
@@ -347,6 +433,8 @@ export function names_path (
   const words  = names_remap(names_words(vendor === null ? name : name.slice(0, name.length - vendor.length)))
   const found  = verbs ? words.findIndex((word) => names_Verbs.includes(word)) : -1
   const verb   = found < 0 ? undefined : words.splice(found, 1)[0]
+  const qualified = verb !== undefined && (names_Qualifiers[verb] ?? []).includes(words[found] ?? "")
+  const qualifier = qualified ? words.splice(found, 1) : []
   const result :string[]= []
   let index = 0
   while (index < words.length) {
@@ -362,11 +450,13 @@ export function names_path (
     if (implied !== undefined) result.push(implied)
     index += 1
   }
+  const parent = names_parent(result[0] ?? "")
+  if (parent !== null) result.unshift(parent)
   if (verb === undefined) return { subject: [names_Subject], object: result, verb: [], vendor }
   const last   = result[result.length - 1] ?? ""
   const number = last.match(names_Number)?.[0] ?? ""
   if (number.length > 0) result[result.length - 1] = last.slice(0, last.length - number.length)
-  return { subject: [names_Subject], object: result, verb: [verb + number], vendor }
+  return { subject: [names_Subject], object: result, verb: [verb + number, ...qualifier], vendor }
 }
 //__________________
 export const names_Number = /[0-9]+$/
@@ -392,14 +482,15 @@ export function names_namespaces (parent :string[]) :string[] {
 //__________________
 export function names_parent (word :string) :string | null {
   if (word in modules_Paths) return null
-  return Object.keys(modules_Submodules).find((parent) => modules_Submodules[parent]?.includes(word)) ?? null
+  return names_Submodules[word] ?? null
 }
 //__________________
 export function names_type (
     handle : string,
     tags   : string[],
   ) :string[] {
-  const table  = names_Types[handle]
+  const tag    = names_vendor(handle, tags) ?? ""
+  const table  = names_Types[handle] ?? names_Types[handle.slice(0, handle.length - tag.length)]
   if (table !== undefined) return [names_Subject, ...table]
   const pair   = names_Flags[handle]
   if (pair !== undefined) return [names_Subject, ...pair.path, pair.flags]
@@ -493,11 +584,18 @@ export function names_function (
   return [...base, ...words.filter((word) => qualifiers.includes(word)), names_Function.namespace, pascal]
 }
 //__________________
+export class names_HandleMap extends Map<string, string[]> {
+  constructor (readonly handles :string[], readonly tags :string[]) { super() }
+  override get (key :string) :string[] | undefined {
+    return super.get(key) ?? names_handle_member(key, this.handles, this.tags) ?? undefined
+  }
+}
+//__________________
 export function names_handles (
     handles : string[],
     tags    : string[],
   ) :Map<string, string[]> {
-  const result = new Map<string, string[]>()
+  const result = new names_HandleMap(handles, tags)
   for (const handle of handles) {
     const type   = names_type(handle, tags)
     const vendor = names_vendor(handle, tags) ?? ""
@@ -519,7 +617,7 @@ export function names_owner (
   ) :string[] {
   const path = names.get(struct) ?? (struct in names_Types ? names_type(struct, tags) : undefined)
   if (path === undefined) return names_type(struct, tags).slice(0, -1)
-  const owner = Object.values(names_Members).includes(path[path.length - 1] ?? "") ? path.slice(0, -1) : path
+  const owner = names_member_is(path[path.length - 1] ?? "") ? path.slice(0, -1) : path
   return [...owner.slice(0, -1), (owner[owner.length - 1] ?? "").toLowerCase()]
 }
 //__________________
@@ -575,7 +673,8 @@ export function names_commands (
     const pointer = atf_source(spec, source, (atf_procedure(spec, entry.procedure.id).name as Identifier).location as Location)
     if (!pointer.startsWith(names_Function.prefix)) continue
     const object = names_path(names_Subject + pointer.slice(names_Function.prefix.length), tags).object
-    const owner  = owners.find((words) => object.some((_, index) => words.every((word, offset) => object[index + offset] === word)))
+    const found  = owners.filter((words) => object.some((_, index) => words.every((word, offset) => object[index + offset] === word)))
+    const owner  = found.find((words) => Object.values(modules_Owners).includes(words[0] ?? "")) ?? found[0]
     if (owner !== undefined) result.set(pointer, [names_Subject, ...owner])
   }
   return result
@@ -667,7 +766,7 @@ export function names_rename (
         }
         if (constants.has(source) || defines.has(source)) {
           const constant = defines.has(source) ? names_define(source, tags) : names_constant(source, tags)
-          const path     = constant.module === modules_Base ? [names_Subject, constant.name] : [names_Subject, constant.module, constant.name]
+          const path     = constant.module === modules_Base ? [names_Subject, constant.name] : [names_Subject, ...constant.module.split(modules_Separator), ...(constant.path ?? []), constant.name]
           const renamed  = ast.data.expressions[atf_add_expression_affix_dot(ast, module, path)]
           if (renamed !== undefined) ast.data.expressions[id] = renamed
           return

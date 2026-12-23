@@ -142,6 +142,10 @@ describe("mvulkan.generator.object | type", () => {
   it("must give no name to the handle itself", () => {
     expect(object_type({ ...instance_Config, handle: "VkSwapchainKHR" }, "VkSwapchainKHR", Tags)).toBeNull()
   })
+
+  it("must name a member type spelled with the object path instead of the handle name", () => {
+    expect(object_type({ ...instance_Config, handle: "VkQueue", object: ["device", "queue"] }, "VkDeviceQueueCreateInfo", Tags)).toBe("create_args")
+  })
 })
 
 
@@ -534,6 +538,31 @@ describe("mvulkan.generator.object | create", () => {
   it("must not name a member for another object's command", () => {
     expect(object_member(instance_Config, names_path("vkCreateDevice", Tags))).toBeNull()
     expect(object_member(instance_Config, names_path("vkEnumeratePhysicalDevices", Tags))).toBeNull()
+  })
+
+  it("must name the Cmd commands as command buffer members", () => {
+    const buffer = { ...instance_Config, handle: "VkCommandBuffer", object: ["command", "buffer"] }
+    expect(object_member(buffer, names_path("vkCmdClearColorImage", Tags), "VkCommandBuffer")).toEqual(["clear", "color"])
+    expect(object_member(buffer, names_path("vkCmdBindPipeline", Tags), "VkCommandBuffer")).toEqual(["pipeline", "enable"])
+  })
+
+  it("must name a member without a verb", () => {
+    const buffer = { ...instance_Config, handle: "VkCommandBuffer", object: ["command", "buffer"] }
+    expect(object_member(buffer, names_path("vkCmdPipelineBarrier", Tags), "VkCommandBuffer")).toEqual(["pipeline", "barrier"])
+  })
+
+  it("must not name a member for a command named under a sibling object", () => {
+    const physical = { ...instance_Config, handle: "VkPhysicalDevice", object: ["device", "physical"] }
+    expect(object_member(physical, names_path("vkCreateDevice", Tags), "VkPhysicalDevice")).toBeNull()
+  })
+
+  it("must not name a member for a command outside of an object without parent", () => {
+    expect(object_member(instance_Config, names_path("vkCreateXlibSurfaceKHR", Tags), "VkInstance")).toBeNull()
+  })
+
+  it("must not name a member for a command that takes another handle", () => {
+    const buffer = { ...instance_Config, handle: "VkCommandBuffer", object: ["command", "buffer"] }
+    expect(object_member(buffer, names_path("vkCreateCommandPool", Tags), "VkDevice")).toBeNull()
   })
 
   it("must declare the Instance type with a member alias for each of its commands", () => {

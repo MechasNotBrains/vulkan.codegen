@@ -132,13 +132,19 @@ describe("mvulkan.generator | run", () => {
     expect(code).toContain("alias destroy = C.vkDestroySurfaceKHR\n")
   })
 
-  it("generates the image module with SampleCount and SampleCounts", () => {
+  it("generates the image module with SampleCountFlag and SampleCount", () => {
     const code = readFileSync(minim("image.atf"), "utf8")
-    expect(code).toContain("type SampleCount {.backing:i32.}= enum\n")
-    expect(code).toContain("type SampleCounts = vk.Flags32[vk.image.SampleCount]\n")
+    expect(code).toContain("type SampleCountFlag {.backing:i32.}= enum\n")
+    expect(code).toContain("type SampleCount = vk.Flags32[vk.image.SampleCountFlag]\n")
   })
 
-  it("prefixes compression fixed rate values with b", () => {
+  it("declares CompressionRateFixedFlag and CompressionRateFixed in the image module", () => {
+    const code = readFileSync(minim("image.atf"), "utf8")
+    expect(code).toContain("type CompressionRateFixedFlag {.backing:i32.}= enum\n")
+    expect(code).toContain("type CompressionRateFixed = vk.Flags32[vk.image.CompressionRateFixedFlag]\n")
+  })
+
+  it("prefixes compression rate fixed values with b", () => {
     expect(readFileSync(minim("image.atf"), "utf8")).toContain("  b1bpc = 0")
   })
 
@@ -156,10 +162,10 @@ describe("mvulkan.generator | run", () => {
     expect(readFileSync(minim("image.atf"), "utf8")).toContain("type Format {.backing:i32.}= enum\n")
   })
 
-  it("declares Alpha and Alphas in the surface module", () => {
+  it("declares AlphaFlag and Alpha in the surface module", () => {
     const code = readFileSync(minim("surface.atf"), "utf8")
-    expect(code).toContain("type Alpha {.backing:i32.}= enum\n")
-    expect(code).toContain("type Alphas = vk.Flags32[vk.surface.Alpha]\n")
+    expect(code).toContain("type AlphaFlag {.backing:i32.}= enum\n")
+    expect(code).toContain("type Alpha = vk.Flags32[vk.surface.AlphaFlag]\n")
   })
 
   it("declares Mode in the surface module", () => {
@@ -183,6 +189,30 @@ describe("mvulkan.generator | run", () => {
     expect(readFileSync(minim("sync.atf"), "utf8")).toContain("alias Semaphore = semaphore.Semaphore\n")
   })
 
+  it("generates the command pool object in the command module with its handle, create args, create and destroy", () => {
+    const code = readFileSync(minim("command/pool.atf"), "utf8")
+    expect(code).toContain("type Pool {.backing:u64.}= enum\n")
+    expect(code).toContain("alias create_args = ")
+    expect(code).toContain("  alias create = C.vkCreateCommandPool\n")
+    expect(code).toContain("  alias destroy = C.vkDestroyCommandPool\n")
+    expect(readFileSync(minim("command.atf"), "utf8")).toContain("alias Pool = pool.Pool\n")
+  })
+
+  it("generates the command buffer object in the command module with its handle, begin, end and reset", () => {
+    const code = readFileSync(minim("command/buffer.atf"), "utf8")
+    expect(code).toContain("type Buffer {.backing:usize.}= enum\n")
+    expect(code).toContain("  alias begin = C.vkBeginCommandBuffer\n")
+    expect(code).toContain("  alias end = C.vkEndCommandBuffer\n")
+    expect(code).toContain("  alias reset = C.vkResetCommandBuffer\n")
+    expect(readFileSync(minim("command.atf"), "utf8")).toContain("alias Buffer = buffer.Buffer\n")
+  })
+
+  it("generates the Cmd commands on the command buffer object", () => {
+    const code = readFileSync(minim("command/buffer.atf"), "utf8")
+    expect(code).toContain(" = C.vkCmdClearColorImage\n")
+    expect(code).toContain(" = C.vkCmdPipelineBarrier\n")
+  })
+
   it("generates the image object with its handle, create args, create and destroy", () => {
     const code = readFileSync(minim("image.atf"), "utf8")
     expect(code).toContain("type Image {.backing:u64.}= enum\n")
@@ -200,6 +230,19 @@ describe("mvulkan.generator | run", () => {
     expect(code).toContain("  alias queue2 = C.vkGetDeviceQueue2\n")
   })
 
+  it("generates the queue object with submit and present", () => {
+    const code = readFileSync(minim("device/queue.atf"), "utf8")
+    expect(code).toContain("  alias submit = C.vkQueueSubmit\n")
+    expect(code).toContain("  alias present = C.vkQueuePresentKHR\n")
+    expect(code).toContain("type SharingMode {.backing:i32.}= enum\n")
+    expect(code.match(/^type Queue /gm)?.length).toBe(1)
+  })
+
+  it("leaves the queue debug label commands in the validation module", () => {
+    expect(readFileSync(minim("device/queue.atf"), "utf8")).not.toContain("vkQueueBeginDebugUtilsLabelEXT")
+    expect(readFileSync(minim("validation.atf"), "utf8")).toContain("type QueueLabelBegin = ")
+  })
+
   it("leaves True and False out of the base module", () => {
     const code = readFileSync(minim(modules_Paths.base), "utf8")
     expect(code).not.toContain("const True")
@@ -210,10 +253,80 @@ describe("mvulkan.generator | run", () => {
     expect(readFileSync(minim(modules_Paths.types), "utf8")).toContain("type Bool {.packed:u32.}= object\n")
   })
 
+  it("keeps the B argument of Bool.ok", () => {
+    expect(readFileSync(minim(modules_Paths.types), "utf8")).toContain("proc ok (B :ptr Bool) :bool=\n    return B.data\n")
+  })
+
+  it("declares the clear namespace in the types module", () => {
+    const code = readFileSync(minim(modules_Paths.types), "utf8")
+    expect(code).toContain("namespace clear:\n")
+    expect(code).toContain("  type Value {.extern.}= union\n    color :vk.clear.Color\n    depth_stencil :vk.clear.DepthStencil\n")
+    expect(code).toContain("  type Color {.extern.}= union\n")
+    expect(code).toContain("  type DepthStencil {.extern.}= object\n")
+  })
+
+  it("aliases the clear namespace in the header of the types module", () => {
+    expect(readFileSync(minim(modules_Paths.types), "utf8")).toContain("namespace vk {.private.}:\n  alias clear = This.clear\n")
+  })
+
+  it("imports the clear namespace from the types module", () => {
+    expect(readFileSync(minim("command/buffer.atf"), "utf8")).toContain("from ../types import clear\n")
+  })
+
   it("declares Size and Size3 in the types module", () => {
     const code = readFileSync(minim(modules_Paths.types), "utf8")
     expect(code).toContain("type Size {.extern.}= object\n")
     expect(code).toContain("type Size3 {.extern.}= object\n")
+  })
+
+  it("declares the queue family constants in the family namespace of the queue module", () => {
+    expect(readFileSync(minim("device/queue.atf"), "utf8")).toMatch(/namespace family:\n(  .*\n)*  const Ignored :u32= 4294967295\n/)
+    expect(readFileSync(minim(modules_Paths.base), "utf8")).not.toContain("queue_family_ignored")
+  })
+
+  it("declares the submit and present args in the queue module", () => {
+    const code = readFileSync(minim("device/queue.atf"), "utf8")
+    expect(code).toContain("type submit_args {.extern.}= object\n")
+    expect(code).toContain("type submit_args2 {.extern.}= object\n")
+    expect(code).toContain("type present_args {.extern.}= object\n")
+    expect(code).not.toContain("import SubmitInfo")
+  })
+
+  it("renames the Info members of the command buffer to args", () => {
+    const code = readFileSync(minim("command/buffer.atf"), "utf8")
+    expect(code).toContain("type begin_args {.extern.}= object\n")
+    expect(code).toContain("type allocate_args {.extern.}= object\n")
+    expect(code).not.toContain("type BeginInfo")
+  })
+
+  it("declares the barriers in the image module", () => {
+    const code = readFileSync(minim("image.atf"), "utf8")
+    expect(code).toContain("type Barrier {.extern.}= object\n")
+    expect(code).toContain("type Barrier2 {.extern.}= object\n")
+  })
+
+  it("declares the barriers in the buffer module", () => {
+    const code = readFileSync(minim("buffer.atf"), "utf8")
+    expect(code).toContain("type Barrier {.extern.}= object\n")
+    expect(code).toContain("type Barrier2 {.extern.}= object\n")
+  })
+
+  it("declares the dependency flags in the sync module", () => {
+    const code = readFileSync(minim("sync.atf"), "utf8")
+    expect(code).toContain("type DependencyFlag {.backing:i32.}= enum\n")
+    expect(code).toContain("type Dependency = vk.Flags32[vk.sync.DependencyFlag]\n")
+  })
+
+  it("declares the stage flags in the pipeline module", () => {
+    const code = readFileSync(minim("pipeline.atf"), "utf8")
+    expect(code).toContain("type StageFlag {.backing:i32.}= enum\n")
+    expect(code).toContain("type Stage = vk.Flags32[vk.pipeline.StageFlag]\n")
+  })
+
+  it("declares the access flags in the memory module", () => {
+    const code = readFileSync(minim("memory.atf"), "utf8")
+    expect(code).toContain("type AccessFlag {.backing:i32.}= enum\n")
+    expect(code).toContain("type Access = vk.Flags32[vk.memory.AccessFlag]\n")
   })
 
   it("generates the memory module with its handle and types", () => {
@@ -259,7 +372,7 @@ describe("mvulkan.generator | run", () => {
   })
 
   it("generates the command module with the command buffer handle", () => {
-    expect(readFileSync(minim(modules_Paths.command), "utf8")).toContain("type Buffer {.backing:usize.}= enum\n")
+    expect(readFileSync(minim(modules_Paths.command), "utf8")).toContain("alias Buffer = buffer.Buffer\n")
   })
 
   it("generates the version module", () => {

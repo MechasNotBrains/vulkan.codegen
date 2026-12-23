@@ -13,7 +13,7 @@ import {
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import {
-  names_path, names_type, names_parent, names_words, names_collisions, names_Tagged, names_Platforms, names_platform_types, names_rename_type, names_kinds, names_handles, names_commands, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
+  names_path, names_type, names_parent, names_member, names_member_is, names_handle_member, names_words, names_collisions, names_Tagged, names_Platforms, names_platform_types, names_rename_type, names_kinds, names_handles, names_commands, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
   names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_define, names_Arguments, names_enum_values, names_structures, names_Paths, names_platforms, names_Presentation, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values, names_Phrases, names_Types, names_Namespaces,
 } from "./names"
 import { tests_rendered } from "./tests"
@@ -64,6 +64,45 @@ function literal (ast :astTF, id :Id) :string {
 // @section Names: Rename
 //____________________________
 describe("mvulkan.generator.names | rename", () => {
+  it("must rename an Info member to its args", () => {
+    expect(names_member("BeginInfo")).toBe("begin_args")
+    expect(names_member("InheritanceRenderingInfo")).toBe("inheritanceRendering_args")
+    expect(names_member("SubmitInfo2")).toBe("submit_args2")
+  })
+
+  it("must rename a member with the members table before the Info rule", () => {
+    expect(names_member("CreateInfo")).toBe("create_args")
+    expect(names_member("CreateFlags")).toBe("Flags")
+  })
+
+  it("must not rename a member that is neither in the table nor an Info", () => {
+    expect(names_member("Properties")).toBeNull()
+  })
+
+  it("must give the member of the longest handle that starts the struct name", () => {
+    expect(names_handle_member("VkCommandBufferBeginInfo", ["VkCommandPool", "VkCommandBuffer"], Tags)).toEqual(["vk", "command", "Buffer", "begin_args"])
+  })
+
+  it("must give no member for a struct with another vendor than its handle", () => {
+    expect(names_handle_member("VkSurfaceCreateInfoOHOS", ["VkSurfaceKHR"], [...Tags, "OHOS"])).toBeNull()
+    expect(names_handle_member("VkDeviceFaultInfoEXT", ["VkDevice"], Tags)).toBeNull()
+  })
+
+  it("must give no member for a struct that no handle starts", () => {
+    expect(names_handle_member("VkSubmitInfo", ["VkCommandBuffer"], Tags)).toBeNull()
+  })
+
+  it("must find the Info members of the handles in the handles names", () => {
+    expect(names_handles(["VkCommandBuffer"], Tags).get("VkCommandBufferBeginInfo")).toEqual(["vk", "command", "Buffer", "begin_args"])
+  })
+
+  it("must know the args and the table members as members", () => {
+    expect(names_member_is("begin_args")).toBe(true)
+    expect(names_member_is("submit_args2")).toBe(true)
+    expect(names_member_is("Flags")).toBe(true)
+    expect(names_member_is("Properties")).toBe(false)
+  })
+
   it("must rename object members with the members table", () => {
     expect(names_Members["CreateInfo"]).toBe("create_args")
     expect(names_Members["CreateFlags"]).toBe("Flags")
@@ -148,7 +187,7 @@ describe("mvulkan.generator.names | rename", () => {
   })
 
   it("renames flag bits with the table name of their flags", () => {
-    expect(names_rename_type("VkSampleCountFlagBits", new Map(), Tags, new Map())).toEqual(["vk", "image", "SampleCounts"])
+    expect(names_rename_type("VkSampleCountFlagBits", new Map(), Tags, new Map())).toEqual(["vk", "image", "SampleCount"])
   })
 
   it("gives no path for a name that is not a spec type", () => {
@@ -516,6 +555,10 @@ describe("mvulkan.generator.names | constant", () => {
     expect(names_constant("VK_MAX_MEMORY_TYPES", Tags)).toEqual({ module: "memory", name: "types_max" })
   })
 
+  it("must send the queue family constants to the queue family namespace", () => {
+    expect(names_constant("VK_QUEUE_FAMILY_IGNORED", Tags)).toEqual({ module: "device/queue", path: ["family"], name: "Ignored" })
+  })
+
   it("must send other constants to base without the vendor tag", () => {
     expect(names_constant("VK_WOBBLE_SIZE_EXT", Tags)).toEqual({ module: "base", name: "wobble_size" })
   })
@@ -527,6 +570,15 @@ describe("mvulkan.generator.names | constant", () => {
     atf_module(ast, module).body = atf_statement_chain(ast, values.map((id) => atf_add_statement(ast, { variable: { id } })))
     names_rename(ast, Handles, Tags, new Map(), new Set(["VK_WOBBLE_SIZE_EXT", "VK_RESULT_SPIN_COUNT"]))
     expect(values.map((id) => dotted(ast, ast.data.bindings[id]?.value as Id))).toEqual(["vk.wobble_size", "vk.result.spin_count", "VK_GIZMO_OTHER"])
+  })
+
+  it("must rename every use of a submodule constant to its full path", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "test.atf", source: "" })
+    const value  = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "value"), value: atf_add_expression_identifier(ast, module, "VK_QUEUE_FAMILY_IGNORED") })
+    atf_module(ast, module).body = atf_add_statement(ast, { variable: { id: value } })
+    names_rename(ast, Handles, Tags, new Map(), new Set(["VK_QUEUE_FAMILY_IGNORED"]))
+    expect(dotted(ast, ast.data.bindings[value]?.value as Id)).toBe("vk.device.queue.family.Ignored")
   })
 
   it("must rename every use of a define", () => {
@@ -826,8 +878,22 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_type("VkFormat", Tags)).toEqual(["vk", "image", "Format"])
   })
 
-  it("renames composite alpha flags to surface.Alphas", () => {
-    expect(names_type("VkCompositeAlphaFlagsKHR", Tags)).toEqual(["vk", "surface", "Alphas"])
+  it("renames the clear values to clear.Value, clear.Color and clear.DepthStencil", () => {
+    expect(names_type("VkClearValue", Tags)).toEqual(["vk", "clear", "Value"])
+    expect(names_type("VkClearColorValue", Tags)).toEqual(["vk", "clear", "Color"])
+    expect(names_type("VkClearDepthStencilValue", Tags)).toEqual(["vk", "clear", "DepthStencil"])
+  })
+
+  it("renames the component mapping to image.Components", () => {
+    expect(names_type("VkComponentMapping", Tags)).toEqual(["vk", "image", "Components"])
+  })
+
+  it("renames the component swizzle to image.Swizzle", () => {
+    expect(names_type("VkComponentSwizzle", Tags)).toEqual(["vk", "image", "Swizzle"])
+  })
+
+  it("renames composite alpha flags to surface.Alpha", () => {
+    expect(names_type("VkCompositeAlphaFlagsKHR", Tags)).toEqual(["vk", "surface", "Alpha"])
   })
 
   it("names the surface support command surface.supported on the physical device", () => {
@@ -892,6 +958,75 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_path("vkSetEvent", Tags).object).toEqual(["sync", "event"])
   })
 
+  it("keeps the buffer types out of the command module, where the spec name does not start with Command", () => {
+    expect(names_type("VkBufferView", Tags)[1]).not.toBe("command")
+    expect(names_type("VkBufferUsageFlagBits", Tags)[1]).not.toBe("command")
+    expect(names_type("VkBufferCreateFlagBits", Tags)[1]).not.toBe("command")
+    expect(names_type("VkCommandBufferUsageFlagBits", Tags)).toEqual(["vk", "command", "buffer", "UsageFlag"])
+  })
+
+  it("puts the queue commands inside the device module, on the queue handle", () => {
+    expect(names_path("vkQueueSubmit", Tags)).toMatchObject({ object: ["device", "queue"], verb: ["submit"] })
+    expect(names_path("vkQueuePresentKHR", Tags)).toMatchObject({ object: ["device", "queue"], verb: ["present"] })
+    expect(names_path("vkGetPhysicalDeviceQueueFamilyProperties", Tags).object).toEqual(["device", "physical", "queue", "family", "properties"])
+  })
+
+  it("keeps the qualifier of a verb with its verb, instead of making it an object", () => {
+    expect(names_path("vkQueueBindSparse", Tags)).toMatchObject({ object: ["device", "queue"], verb: ["enable", "sparse"] })
+  })
+
+  it("names the wait idle commands wait", () => {
+    expect(names_path("vkQueueWaitIdle", Tags)).toMatchObject({ object: ["device", "queue"], verb: ["wait"] })
+    expect(names_path("vkDeviceWaitIdle", Tags)).toMatchObject({ object: ["device", "logical"], verb: ["wait"] })
+  })
+
+  it("reads the Bind word as enable", () => {
+    expect(names_path("vkBindImageMemory", Tags)).toMatchObject({ object: ["image", "memory"], verb: ["enable"] })
+    expect(names_type("VkBindImageMemoryInfo", Tags)).toEqual(["vk", "EnableImageMemoryInfo"])
+  })
+
+  it("reads the Cmd word as command", () => {
+    expect(names_path("vkCmdPipelineBarrier", Tags).object).toEqual(["command", "pipeline", "barrier"])
+  })
+
+  it("names the image clear commands clear.color and clear.depthStencil", () => {
+    expect(names_path("vkCmdClearColorImage", Tags)).toMatchObject({ object: ["command", "clear"], verb: ["color"] })
+    expect(names_path("vkCmdClearDepthStencilImage", Tags)).toMatchObject({ object: ["command", "clear"], verb: ["depthStencil"] })
+  })
+
+  it("names the next image acquire command swapchain.next", () => {
+    expect(names_path("vkAcquireNextImageKHR", Tags)).toMatchObject({ object: ["swapchain"], verb: ["next"] })
+  })
+
+  it("names the depth bounds commands depthBounds", () => {
+    expect(names_path("vkCmdSetDepthBounds", Tags)).toMatchObject({ object: ["command", "depthBounds"], verb: ["set"] })
+    expect(names_path("vkCmdSetDepthBoundsTestEnable", Tags)).toMatchObject({ object: ["command", "depthBounds"], verb: ["enable"] })
+    expect(names_path("vkCmdSetDepthBoundsTestEnableEXT", Tags)).toMatchObject({ object: ["command", "depthBounds"], verb: ["enable"] })
+  })
+
+  it("names the shading rate commands shadingRate", () => {
+    expect(names_path("vkCmdSetFragmentShadingRateKHR", Tags)).toMatchObject({ object: ["command", "shadingRate", "fragment"], verb: ["set"] })
+    expect(names_path("vkCmdSetFragmentShadingRateEnumNV", Tags)).toMatchObject({ object: ["command", "shadingRate", "fragment"], verb: ["set_enum"] })
+    expect(names_path("vkCmdBindShadingRateImageNV", Tags)).toMatchObject({ object: ["command", "shadingRate"], verb: ["enable"] })
+    expect(names_path("vkCmdSetShadingRateImageEnableNV", Tags)).toMatchObject({ object: ["command", "shadingRate", "viewport"], verb: ["enable"] })
+    expect(names_path("vkCmdSetViewportShadingRatePaletteNV", Tags)).toMatchObject({ object: ["command", "shadingRate", "viewport", "palette"], verb: ["set"] })
+  })
+
+  it("names the dispatch parameters command dispatchParameters.set", () => {
+    expect(names_path("vkCmdSetDispatchParametersARM", Tags)).toMatchObject({ object: ["command", "dispatchParameters"], verb: ["set"] })
+  })
+
+  it("names the test enable commands enable", () => {
+    expect(names_path("vkCmdSetDepthTestEnable", Tags)).toMatchObject({ object: ["command", "depth"], verb: ["enable"] })
+    expect(names_path("vkCmdSetStencilTestEnable", Tags)).toMatchObject({ object: ["command", "stencil"], verb: ["enable"] })
+    expect(names_path("vkCmdSetRepresentativeFragmentTestEnableNV", Tags)).toMatchObject({ object: ["command", "representativeFragment"], verb: ["enable"] })
+  })
+
+  it("puts the plural command buffer commands on the command buffer handle", () => {
+    expect(names_path("vkAllocateCommandBuffers", Tags)).toMatchObject({ object: ["command", "buffer"], verb: ["allocate"] })
+    expect(names_path("vkFreeCommandBuffers", Tags)).toMatchObject({ object: ["command", "buffer"], verb: ["free"] })
+  })
+
   it("puts the sharing mode in the queue module", () => {
     expect(names_type("VkSharingMode", Tags)).toEqual(["vk", "device", "queue", "SharingMode"])
   })
@@ -910,12 +1045,44 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_type("VkDeviceMemory", Tags)).toEqual(["vk", "memory", "Memory"])
   })
 
-  it("renames image usage flags to image.Usages", () => {
-    expect(names_type("VkImageUsageFlags", Tags)).toEqual(["vk", "image", "Usages"])
+  it("renames image usage flags to image.Usage", () => {
+    expect(names_type("VkImageUsageFlags", Tags)).toEqual(["vk", "image", "Usage"])
   })
 
-  it("renames sample count flags to image.SampleCounts", () => {
-    expect(names_type("VkSampleCountFlags", Tags)).toEqual(["vk", "image", "SampleCounts"])
+  it("names the buffer memory barriers buffer.Barrier", () => {
+    expect(names_type("VkBufferMemoryBarrier", Tags)).toEqual(["vk", "buffer", "Barrier"])
+    expect(names_type("VkBufferMemoryBarrier2", Tags)).toEqual(["vk", "buffer", "Barrier2"])
+  })
+
+  it("names the queue submit and present infos queue args", () => {
+    expect(names_type("VkSubmitInfo", Tags)).toEqual(["vk", "device", "queue", "submit_args"])
+    expect(names_type("VkSubmitInfo2", Tags)).toEqual(["vk", "device", "queue", "submit_args2"])
+    expect(names_type("VkPresentInfoKHR", Tags)).toEqual(["vk", "device", "queue", "present_args"])
+  })
+
+  it("names the image memory barriers image.Barrier", () => {
+    expect(names_type("VkImageMemoryBarrier", Tags)).toEqual(["vk", "image", "Barrier"])
+    expect(names_type("VkImageMemoryBarrier2", Tags)).toEqual(["vk", "image", "Barrier2"])
+  })
+
+  it("names a vendor alias of a types table entry with the entry", () => {
+    expect(names_type("VkBufferMemoryBarrier2KHR", Tags)).toEqual(["vk", "buffer", "Barrier2"])
+  })
+
+  it("renames dependency flags to sync.Dependency", () => {
+    expect(names_type("VkDependencyFlags", Tags)).toEqual(["vk", "sync", "Dependency"])
+  })
+
+  it("renames pipeline stage flags to pipeline.Stage", () => {
+    expect(names_type("VkPipelineStageFlags", Tags)).toEqual(["vk", "pipeline", "Stage"])
+  })
+
+  it("renames access flags to memory.Access", () => {
+    expect(names_type("VkAccessFlags", Tags)).toEqual(["vk", "memory", "Access"])
+  })
+
+  it("renames sample count flags to image.SampleCount", () => {
+    expect(names_type("VkSampleCountFlags", Tags)).toEqual(["vk", "image", "SampleCount"])
   })
 
   it("only makes namespaces from the namespaces table, and joins the other words", () => {
@@ -982,8 +1149,8 @@ describe("mvulkan.generator.names | path", () => {
   })
 
   it("finds the verb after the object", () => {
-    expect(names_path("vkQueueSubmit", Tags)).toEqual({ subject: ["vk"], object: ["queue"], verb: ["submit"], vendor: null })
-    expect(names_path("vkCmdBindPipeline", Tags)).toEqual({ subject: ["vk"], object: ["cmd", "pipeline"], verb: ["bind"], vendor: null })
+    expect(names_path("vkQueueSubmit", Tags)).toEqual({ subject: ["vk"], object: ["device", "queue"], verb: ["submit"], vendor: null })
+    expect(names_path("vkCmdBindPipeline", Tags)).toEqual({ subject: ["vk"], object: ["command", "pipeline"], verb: ["enable"], vendor: null })
   })
 
   it("leaves the verb empty for a name without one", () => {

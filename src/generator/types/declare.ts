@@ -9,11 +9,12 @@ import {
   atf_source, atf_copy_statement, atf_statement_chain, atf_add_name, atf_expression, atf_add_statement, atf_add_expression_affix_dot,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { modules_path, modules_Declared, modules_declaration, modules_types, modules_Submodules, modules_Separator, type modules_Key } from "../modules"
-import { names_Types, names_Flags, names_Type, names_type, names_enum_value, names_enum_values, names_Enum, names_vendor, names_handles, names_Members, names_Subject } from "../names"
+import { modules_path, modules_Paths, modules_Declared, modules_declaration, modules_types, modules_Submodules, modules_Separator, type modules_Key } from "../modules"
+import { names_Types, names_Flags, names_Type, names_type, names_enum_value, names_enum_values, names_Enum, names_vendor, names_handles, names_member_is, names_Subject } from "../names"
 import { object_Extern, object_Subtypes, object_aliases, object_next } from "../object/create"
 import { header_label, header_alias, header_path_solve } from "../object/header"
 import { functions_namespaces, functions_declarations } from "../functions"
+import { constants_module } from "../constants"
 import { flags_create, flags_Flags, flags_Bits } from "./flags"
 
 
@@ -35,7 +36,7 @@ export function declare_names (key :modules_Key) :string[] {
       const inner = (path[1] ?? "").toLowerCase()
       if (child !== undefined) return path.length > 1 && path[0] === parent && inner === child
       if (path.length > 1 && submodules.includes(inner)) return false
-      return (path.length > 1 ? path[0] : modules_Declared[path[0] ?? ""]) === key
+      return (modules_Declared[path[0] ?? ""] ?? path[0]) === key
     })
     .map(([name]) => name)
 }
@@ -95,7 +96,7 @@ export type declare_Derived = { name :string, path :string[], declared ?:string,
 export function declare_member (names :Map<string, string[]>, handles :string[], name :string) :declare_Derived | null {
   const path   = names.get(name)
   const member = path?.[path.length - 1]
-  if (path === undefined || member === undefined || handles.includes(name) || !Object.values(names_Members).includes(member)) return null
+  if (path === undefined || member === undefined || handles.includes(name) || !names_member_is(member)) return null
   const owner  = path.slice(0, -1).join(".")
   const handle = handles.find((entry) => names.get(entry)?.join(".") === owner)
   if (handle === undefined) return null
@@ -223,21 +224,29 @@ export function declare_chain (ast :astTF, first :Id) :Id[] {
   return result
 }
 //__________________
-export function declare_module (spec :astTF, names :string[], key :modules_Key, tags :string[], owners :Map<string, string[]> = new Map(), handles :string[] = []) :astTF {
+export type declare_Listed = { name :string, path :string[], id :Id }
+export function declare_listed (spec :astTF, names :string[], tags :string[], result :astTF, module :Id, handles :string[] = []) :declare_Listed[] {
+  return names.flatMap((name) => {
+    const id         = declare_type(spec, name, tags, result, module, handles)
+    const path       = names_Types[name] ?? []
+    const namespaced = path.length > 1 && !((path[0] ?? "") in modules_Paths)
+    return id === null ? [] : [{ name, path: namespaced ? path.slice(0, -1) : [], id }]
+  })
+}
+//__________________
+export function declare_module (spec :astTF, names :string[], key :modules_Key, tags :string[], owners :Map<string, string[]> = new Map(), handles :string[] = [], constants :boolean = false) :astTF {
   const result  = atf_create()
   const module  = atf_add_module(result, { path: modules_path(key), source: "" })
-  const listed  = names.flatMap((name) => {
-    const id = declare_type(spec, name, tags, result, module, handles)
-    return id === null ? [] : [{ name, path: [] as string[], id }]
-  })
+  const listed  = declare_listed(spec, names, tags, result, module, handles)
   const derived = declare_derived(spec, key, tags, handles).map((entry) => ({ entry, types: declare_derived_type(spec, key, entry, tags, result, module, handles) }))
+  const declared = constants ? constants_module(spec, tags, key, result, module) : []
   for (const handle of new Set(derived.flatMap(({ entry }) => entry.handle === undefined ? [] : [entry.handle]))) {
     const statement = derived.find((other) => other.entry.name === handle)?.types[0] ?? listed.find((other) => other.name === handle)
     if (statement === undefined) continue
     const members = derived.filter(({ entry }) => entry.handle === handle)
     declare_aliases(result, module, statement.id, members.flatMap(({ entry, types }) => types.map((type) => [names_Subject, ...key.split(modules_Separator), ...entry.path, declare_declared(result, module, type.id)])))
   }
-  const types    = [...listed, ...derived.flatMap((entry) => entry.types)]
+  const types    = [...listed, ...derived.flatMap((entry) => entry.types), ...declared]
   const pointers   = functions_declarations(spec, tags, owners, key, result, module)
   const statements = functions_namespaces(result, module, [...types, ...pointers], 0)
   if (statements.length > 0) atf_module(result, module).body = atf_statement_chain(result, statements)

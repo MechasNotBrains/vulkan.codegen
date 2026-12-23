@@ -11,8 +11,9 @@ import {
   atf_add_expression_identifier, atf_add_expression_type, atf_add_expression_literal, atf_add_pragma, atf_add_expression_type_primitive,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { declare_module, declare_names, declare_derived, declare_flags, declare_derived_type, declare_member, declare_declared, declare_aliases, declare_submodules, declare_chain } from "./declare"
+import { declare_module, declare_names, declare_listed, declare_derived, declare_flags, declare_derived_type, declare_member, declare_declared, declare_aliases, declare_submodules, declare_chain } from "./declare"
 import { functions_Spec } from "../functions"
+import { constants_Spec } from "../constants"
 import { object_Subtypes } from "../object/create"
 import { modules_Paths, modules_Declared, modules_Submodules } from "../modules"
 import { names_Types, names_Values, names_handles, names_Namespaces } from "../names"
@@ -75,6 +76,57 @@ describe("mvulkan.generator.types | declare", () => {
     delete names_Types.VkGizmoThing
     delete names_Types.VkWidgetThing
     delete modules_Declared.Gizmo
+  })
+
+  it("must list a namespaced type in its module", () => {
+    names_Types.VkGizmoThing = ["spin", "Gizmo"]
+    modules_Declared.spin    = "application"
+    const listed = declare_names("application")
+    delete names_Types.VkGizmoThing
+    delete modules_Declared.spin
+    expect(listed).toContain("VkGizmoThing")
+  })
+
+  it("must declare a namespaced type inside its namespace", () => {
+    names_Types.VkGizmoInfo = ["spin", "Gizmo"]
+    modules_Declared.spin   = "application"
+    const code = tests_rendered(declare_module(spec_create(), ["VkGizmoInfo"], "application", Tags))
+    delete names_Types.VkGizmoInfo
+    delete modules_Declared.spin
+    expect(code).toContain("namespace spin:\n  type Gizmo")
+  })
+
+  it("must give a listed type the path of its namespace", () => {
+    names_Types.VkGizmoInfo = ["spin", "Gizmo"]
+    modules_Declared.spin   = "application"
+    const result = atf_create()
+    const module = atf_add_module(result, { path: modules_Paths.application, source: "" })
+    const listed = declare_listed(spec_create(), ["VkGizmoInfo"], Tags, result, module)
+    delete names_Types.VkGizmoInfo
+    delete modules_Declared.spin
+    expect(listed.map((entry) => entry.path)).toEqual([["spin"]])
+  })
+
+  it("must give a listed type of a module an empty path", () => {
+    names_Types.VkGizmoInfo = ["validation", "Gizmo"]
+    const result = atf_create()
+    const module = atf_add_module(result, { path: modules_Paths.validation, source: "" })
+    const listed = declare_listed(spec_create(), ["VkGizmoInfo"], Tags, result, module)
+    delete names_Types.VkGizmoInfo
+    expect(listed.map((entry) => entry.path)).toEqual([[]])
+  })
+
+  it("must give a listed type without namespace an empty path", () => {
+    const result = atf_create()
+    const module = atf_add_module(result, { path: modules_Paths.application, source: "" })
+    expect(declare_listed(spec_create(), ["VkGizmoInfo"], Tags, result, module).map((entry) => entry.path)).toEqual([[]])
+  })
+
+  it("must declare the constants of the module inside their namespace", () => {
+    const spec   = atf_create()
+    const source = atf_add_module(spec, { path: constants_Spec, source: "" })
+    atf_module(spec, source).body = atf_add_statement(spec, { variable: { id: atf_add_binding(spec, { name: atf_add_identifier(spec, source, "VK_QUEUE_FAMILY_IGNORED"), value: atf_add_expression_literal(spec, source, 0, "4294967295") }) } })
+    expect(tests_rendered(declare_module(spec, [], "device/queue", Tags, new Map(), [], true))).toContain("namespace family:\n  const Ignored")
   })
 
   it("must put a submodule's types in the submodule", () => {
@@ -271,7 +323,7 @@ describe("mvulkan.generator.types | declare", () => {
     expect(code).not.toContain("Bits")
   })
 
-  it("must declare table flags as a singular enum and a plural set", () => {
+  it("must declare table flags as a Flag enum and a set", () => {
     const spec   = atf_create()
     const module = atf_add_module(spec, { path: "vulkan/structs.atf", source: "" })
     const flags  = atf_add_statement(spec, { type: { id: atf_add_type(spec, { alias: { name: atf_add_identifier(spec, module, "VkSampleCountFlags"), target: atf_add_expression_identifier(spec, module, "VkFlags") } }) } })
@@ -284,8 +336,8 @@ describe("mvulkan.generator.types | declare", () => {
     }) } })
     atf_module(spec, module).body = atf_statement_chain(spec, [flags, bits, bit])
     const code = tests_rendered(declare_module(spec, [], "image", Tags))
-    expect(code).toContain("type SampleCount {.backing:i32.}= enum\n  b1 = 0\n")
-    expect(code).toContain("type SampleCounts = vk.Flags32[vk.image.SampleCount]\n")
+    expect(code).toContain("type SampleCountFlag {.backing:i32.}= enum\n  b1 = 0\n")
+    expect(code).toContain("type SampleCount = vk.Flags32[vk.image.SampleCountFlag]\n")
   })
 
   it("must put handle members in the handle namespace, with an alias in the handle", () => {

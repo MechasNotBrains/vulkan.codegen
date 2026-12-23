@@ -8,7 +8,7 @@ import {
   atf_add_expression, atf_add_expression_identifier, atf_add_expression_affix_dot, atf_add_expression_namespace,
   atf_add_identifier, atf_add_name, atf_add_alias, atf_add_statement, atf_add_pragma_key, atf_add_comment,
   atf_add_format, atf_statement, atf_comment, atf_walk, atf_type, atf_source,
-  atf_statement_chain, atf_expression, atf_module, atf_add_depth, atf_statement_depth_set,
+  atf_statement_chain, atf_statement_next, atf_expression, atf_module, atf_add_depth, atf_statement_depth_set,
 } from "@heysokam/astTF/helpers"
 // @deps std
 import { relative, dirname } from "node:path"
@@ -175,22 +175,25 @@ export function module_sections (ast :astTF, module :Id, groups :module_Group[])
 //______________________________________
 // @section Header: Entry Point
 //____________________________
+export function header_reference (ast :astTF, module :Id, id :Id) :string[] {
+  const expression = atf_expression(ast, id)
+  if (!("affix" in expression) || expression.affix.left === undefined || expression.affix.right === undefined) return []
+  const left = atf_expression(ast, expression.affix.left)
+  if ("affix" in left) return header_reference(ast, module, expression.affix.left)
+  if (!("identifier" in left) || atf_source(ast, module, (left.identifier.name as Identifier).location as Location) !== names_Subject) return []
+  const right = atf_expression(ast, expression.affix.right)
+  if ("identifier" in right) return [atf_source(ast, module, (right.identifier.name as Identifier).location as Location)]
+  if (!("type" in right)) return []
+  const type = atf_type(ast, right.type.id)
+  if (!("primitive" in type)) return []
+  const inner = type.primitive.instantiation
+  return [atf_source(ast, module, type.primitive.name.location as Location), ...(inner === undefined ? [] : header_reference(ast, module, inner))]
+}
+//__________________
 export function header_references (ast :astTF, module :Id) :string[] {
   const result :string[]= []
   atf_walk(ast, module, { expression: (id) => {
-    const expression = atf_expression(ast, id)
-    if (!("affix" in expression) || expression.affix.left === undefined || expression.affix.right === undefined) return
-    const left = atf_expression(ast, expression.affix.left)
-    if (!("identifier" in left) || atf_source(ast, module, (left.identifier.name as Identifier).location as Location) !== names_Subject) return
-    const right = atf_expression(ast, expression.affix.right)
-    let name :string | null = null
-    if ("identifier" in right) name = atf_source(ast, module, (right.identifier.name as Identifier).location as Location)
-    if ("type" in right) {
-      const type = atf_type(ast, right.type.id)
-      if ("primitive" in type) name = atf_source(ast, module, type.primitive.name.location as Location)
-    }
-    if (name === null || result.includes(name)) return
-    result.push(name)
+    for (const name of header_reference(ast, module, id)) if (!result.includes(name)) result.push(name)
   }})
   return result
 }
@@ -238,20 +241,35 @@ export function header_members_unresolved (ast :astTF, module :Id, members :Part
   return result
 }
 //__________________
-export function module_header (ast :astTF, module :Id, registry :header_Registry) :string[] {
+export function header_deps (ast :astTF, module :Id, registry :header_Registry) :{ statements :Id[], unresolved :string[] } {
   const { imports, unresolved, own } = header_imports(ast, module, registry, [])
   const aliases = own.map((name) => header_alias(ast, module, name, modules_path(name) === atf_module(ast, module).path
     ? atf_add_expression_identifier(ast, module, header_This)
     : atf_add_expression_affix_dot(ast, module, [header_This, name]), false))
-  const header = [header_comment(ast, module, header_License)]
-  if (own.length > 0) header.push(header_alias(ast, module, header_This, header_this(ast, module), true))
-  if (imports.length + aliases.length > 0) header.push(header_comment(ast, module, header_Deps), header_namespace(ast, module, names_Subject, [...aliases, ...imports], true))
-  const body = atf_module(ast, module).body
+  const statements :Id[]= []
+  if (own.length > 0) statements.push(header_alias(ast, module, header_This, header_this(ast, module), true))
+  if (imports.length + aliases.length > 0) statements.push(header_comment(ast, module, header_Deps), header_namespace(ast, module, names_Subject, [...aliases, ...imports], true))
+  return { statements, unresolved }
+}
+//__________________
+export function header_module (ast :astTF, module :Id, registry :header_Registry) :string[] {
+  const { statements, unresolved } = header_deps(ast, module, registry)
+  const header = [header_comment(ast, module, header_License), ...statements]
+  const body   = atf_module(ast, module).body
   atf_module(ast, module).body = atf_statement_chain(ast, body === undefined ? header : [...header, body])
   return unresolved
 }
 //__________________
-export function object_header (ast :astTF, module :Id, handle :string, tags :string[], registry :header_Registry) :string[] {
+export function header_types (ast :astTF, module :Id, registry :header_Registry) :string[] {
+  const { statements, unresolved } = header_deps(ast, module, registry)
+  const license = atf_module(ast, module).body
+  if (license === undefined || statements.length === 0) return unresolved
+  const rest = atf_statement_next(ast, license)
+  atf_module(ast, module).body = atf_statement_chain(ast, [license, ...statements, ...(rest === undefined ? [] : [rest])])
+  return unresolved
+}
+//__________________
+export function header_object (ast :astTF, module :Id, handle :string, tags :string[], registry :header_Registry) :string[] {
   const path       = names_type(handle, tags)
   const type       = path[path.length - 1] ?? ""
   const lower      = type.toLowerCase()
@@ -274,7 +292,7 @@ export function object_header (ast :astTF, module :Id, handle :string, tags :str
     inner = [header_namespace(ast, module, name, inner, false)]
     level -= 1
   }
-  const local = [lower, type, ...(namespaces.length > 0 ? [namespaces[0] ?? ""] : [])]
+  const local = namespaces.length > 0 ? [namespaces[0] ?? ""] : [lower, type]
   const { imports: import_statements, unresolved } = header_imports(ast, module, registry, local)
   const header            = [
     header_comment(ast, module, header_License),

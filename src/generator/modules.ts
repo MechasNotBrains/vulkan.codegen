@@ -18,6 +18,8 @@ export const modules_Paths = {
   command     : "command.atf",
   image       : "image.atf",
   memory      : "memory.atf",
+  pipeline    : "pipeline.atf",
+  buffer      : "buffer.atf",
   attachment  : "attachment.atf",
   sync        : "sync.atf",
   result      : "result.atf",
@@ -31,7 +33,8 @@ export const modules_Paths = {
 //__________________
 export const modules_Submodules :Record<string, string[]>= {
   device : ["physical", "logical", "queue"],
-  sync   : ["semaphore", "fence", "event"],
+  sync    : ["semaphore", "fence", "event"],
+  command : ["pool", "buffer"],
 }
 export const modules_Separator = "/"
 //__________________
@@ -55,6 +58,7 @@ export const modules_Declared :Record<string, modules_Key>= {
   Object      : "types",
   Size        : "types",
   Size3       : "types",
+  clear       : "types",
   Result      : "result",
   Allocator   : "allocator",
   Application : "application",

@@ -11,8 +11,10 @@ import {
   atf_add_type, atf_add_expression_identifier, atf_add_expression_namespace, atf_add_procedure,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { object_header, module_header, module_sections, module_groups, module_namespace, header_paths, header_members_unresolved, header_label, header_separator, header_path_solve, header_License, module_Sections, module_Procedures, module_function } from "./header"
+import { header_object, header_module, header_deps, header_types, header_comment, module_sections, module_groups, module_namespace, header_paths, header_members_unresolved, header_label, header_separator, header_path_solve, header_License, module_Sections, module_Procedures, module_function } from "./header"
 import { modules_registry } from "../modules"
+import { flags_set } from "../types/flags"
+import { header_references } from "./header"
 import { tests_rendered } from "../tests"
 
 
@@ -76,7 +78,7 @@ describe("mvulkan.generator.object | header", () => {
       dataType : atf_add_expression_affix_dot(ast, module, ["vk", name]),
     }) } }))
     atf_module(ast, module).body = atf_statement_chain(ast, uses)
-    object_header(ast, module, "VkInstance", [], modules_registry({}))
+    header_object(ast, module, "VkInstance", [], modules_registry({}))
     expect(chain(ast, atf_module(ast, module).body).slice(0, 5).map((id) => render(ast, id, "")).join("")).toBe(
       "#:___________________________________________________________\n" +
       "#  mvulkan  |  Copyright (C) Ivan Mar (sOkam!)  |  MPL-2.0  :\n" +
@@ -121,14 +123,14 @@ describe("mvulkan.generator.object | header path", () => {
       name     : atf_add_identifier(ast, module, "value"),
       dataType : atf_add_expression_affix_dot(ast, module, ["vk", "Flags32"]),
     }) } })
-    object_header(ast, module, "VkPhysicalDevice", [], modules_registry({}))
+    header_object(ast, module, "VkPhysicalDevice", [], modules_registry({}))
     expect(tests_rendered(ast)).toContain("  from ../types import Flags32\n")
   })
 
   it("must put the aliases of a nested handle inside its namespace", () => {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: "device/physical.atf", source: "" })
-    object_header(ast, module, "VkPhysicalDevice", [], modules_registry({}))
+    header_object(ast, module, "VkPhysicalDevice", [], modules_registry({}))
     expect(tests_rendered(ast)).toContain("  namespace device:\n    alias physical = This\n    alias Physical = This.Physical\n")
   })
 
@@ -139,7 +141,7 @@ describe("mvulkan.generator.object | header path", () => {
       name     : atf_add_identifier(ast, module, "value"),
       dataType : atf_add_expression_affix_dot(ast, module, ["vk", "device", "gizmo_count"]),
     }) } })
-    object_header(ast, module, "VkPhysicalDevice", [], modules_registry({}))
+    header_object(ast, module, "VkPhysicalDevice", [], modules_registry({}))
     expect(tests_rendered(ast)).toContain("  namespace device:\n    alias physical = This\n    alias Physical = This.Physical\n    from ../device import gizmo_count\n")
   })
 })
@@ -154,7 +156,7 @@ describe("mvulkan.generator.object | header modules", () => {
       dataType : atf_add_expression_affix_dot(ast, module, path),
     }) } }))
     atf_module(ast, module).body = atf_statement_chain(ast, uses)
-    object_header(ast, module, "VkInstance", [], modules_registry({}))
+    header_object(ast, module, "VkInstance", [], modules_registry({}))
     const code = tests_rendered(ast)
     expect(code).toContain("  import ./validation\n")
     expect(code).toContain("  import ./extensions\n")
@@ -167,7 +169,7 @@ describe("mvulkan.generator.object | header modules", () => {
       name     : atf_add_identifier(ast, module, "value"),
       dataType : atf_add_expression_affix_dot(ast, module, ["vk", "Fn", "Void"]),
     }) } })
-    object_header(ast, module, "VkInstance", [], modules_registry({}))
+    header_object(ast, module, "VkInstance", [], modules_registry({}))
     expect(tests_rendered(ast)).toContain("  import ./functions as Fn\n")
   })
 })
@@ -186,25 +188,25 @@ describe("mvulkan.generator.object | header imports", () => {
 
   it("must import a name from the module the registry gives for it", () => {
     const { ast, module } = module_create("instance.atf", [["vk", "Gizmo"]])
-    object_header(ast, module, "VkInstance", [], { ...modules_registry({}), Gizmo: "types" })
+    header_object(ast, module, "VkInstance", [], { ...modules_registry({}), Gizmo: "types" })
     expect(tests_rendered(ast)).toContain("  from ./types import Gizmo\n")
   })
 
   it("must return every name that no module declares, without importing it", () => {
     const { ast, module } = module_create("instance.atf", [["vk", "Gizmo"], ["vk", "Widget", "Data"]])
-    expect(object_header(ast, module, "VkInstance", [], modules_registry({}))).toEqual(["Gizmo", "Widget"])
+    expect(header_object(ast, module, "VkInstance", [], modules_registry({}))).toEqual(["Gizmo", "Widget"])
     expect(tests_rendered(ast)).not.toContain("import Gizmo")
   })
 
   it("must not import the names declared by the module itself or by its own header", () => {
     const { ast, module } = module_create("instance.atf", [["vk", "Gizmo"], ["vk", "instance", "Flag"], ["vk", "Instance"]])
-    expect(object_header(ast, module, "VkInstance", [], { ...modules_registry({}), Gizmo: "instance" })).toEqual([])
+    expect(header_object(ast, module, "VkInstance", [], { ...modules_registry({}), Gizmo: "instance" })).toEqual([])
     expect(tests_rendered(ast)).not.toContain("import Gizmo")
   })
 
   it("must alias a module to This when it uses itself", () => {
     const { ast, module } = module_create("validation.atf", [["vk", "validation", "Gizmo"]])
-    expect(module_header(ast, module, modules_registry({}))).toEqual([])
+    expect(header_module(ast, module, modules_registry({}))).toEqual([])
     const code = tests_rendered(ast)
     expect(code).toContain("alias This {.private.}= @This()\n")
     expect(code).toContain("namespace vk {.private.}:\n  alias validation = This\n")
@@ -212,19 +214,54 @@ describe("mvulkan.generator.object | header imports", () => {
 
   it("must alias its own module to This", () => {
     const { ast, module } = module_create("gizmo.atf", [["vk", "gizmo", "Spin"]])
-    expect(module_header(ast, module, modules_registry({ gizmo: ast }))).toEqual([])
+    expect(header_module(ast, module, modules_registry({ gizmo: ast }))).toEqual([])
     expect(tests_rendered(ast)).toContain("namespace vk {.private.}:\n  alias gizmo = This\n")
   })
 
   it("must skip the vk namespace when nothing is imported", () => {
     const { ast, module } = module_create("functions.atf", [])
-    expect(module_header(ast, module, modules_registry({}))).toEqual([])
+    expect(header_module(ast, module, modules_registry({}))).toEqual([])
     expect(tests_rendered(ast)).not.toContain("namespace vk")
+  })
+
+  it("must import a module with the name of a nested object", () => {
+    const { ast, module } = module_create("command/buffer.atf", [["vk", "buffer", "Barrier"]])
+    header_object(ast, module, "VkCommandBuffer", [], modules_registry({}))
+    expect(tests_rendered(ast)).toContain("  import ../buffer\n")
+  })
+
+  it("must find the names used in the instantiation of a type", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    atf_module(ast, module).body = flags_set(ast, module, "Flags32", ["vk", "gizmo"], "", "Flag", "Flags")
+    expect(header_references(ast, module)).toContain("gizmo")
+  })
+
+  it("must give the imports without the license", () => {
+    const { ast, module } = module_create("functions.atf", [["vk", "Flags32"]])
+    const { statements, unresolved } = header_deps(ast, module, modules_registry({}))
+    expect(unresolved).toEqual([])
+    atf_module(ast, module).body = atf_statement_chain(ast, statements)
+    const code = tests_rendered(ast)
+    expect(code).not.toContain(header_License.split("\n")[0] ?? "")
+    expect(code).toContain("namespace vk {.private.}:\n  from ./types import Flags32\n")
+  })
+
+  it("must put the types imports after the license of the types module", () => {
+    const { ast, module } = module_create("types.atf", [["vk", "clear", "Color"]])
+    const body = atf_module(ast, module).body as Id
+    atf_module(ast, module).body = atf_statement_chain(ast, [header_comment(ast, module, header_License), body])
+    expect(header_types(ast, module, { ...modules_registry({}), clear: "types" })).toEqual([])
+    const code    = tests_rendered(ast)
+    const license = header_License.split("\n").map((line) => "#" + line).join("\n") + "\n"
+    expect(code).toStartWith(license)
+    expect(code).toContain("namespace vk {.private.}:\n  alias clear = This.clear\n")
+    expect(code.split(license).length - 1).toBe(1)
   })
 
   it("must add the license and the imports", () => {
     const { ast, module } = module_create("functions.atf", [["vk", "Flags32"]])
-    expect(module_header(ast, module, modules_registry({}))).toEqual([])
+    expect(header_module(ast, module, modules_registry({}))).toEqual([])
     const code = tests_rendered(ast)
     expect(code).toStartWith(header_License.split("\n").map((line) => "#" + line).join("\n") + "\n")
     expect(code).toContain("namespace vk {.private.}:\n  from ./types import Flags32\n")

@@ -16,7 +16,8 @@ import {
 import { header_comment, header_License } from "../object/header"
 import { result_return } from "../object/result"
 import { modules_Paths } from "../modules"
-import { declare_names, declare_name, declare_type } from "./declare"
+import { declare_names, declare_name, declare_listed } from "./declare"
+import { functions_namespaces } from "../functions"
 
 
 //______________________________________
@@ -207,10 +208,7 @@ export function types_module (spec :astTF, tags :string[]) :astTF {
   } })
   const built    = [...Object.values(types_Flags), ...Object.values(types_Bools)]
   const bools    = Object.values(types_Bools).map((name) => types_bool(result, module, name))
-  const declared = declare_names("types")
-    .filter((name) => !built.includes(declare_name(name, tags)))
-    .map((name) => declare_type(spec, name, tags, result, module))
-    .filter((id) => id !== null)
+  const declared = functions_namespaces(result, module, declare_listed(spec, declare_names("types").filter((name) => !built.includes(declare_name(name, tags))), tags, result, module), 0)
   atf_module(result, module).body = atf_statement_chain(result, [header_comment(result, module, header_License), mstd, ...flags, ...bools, ...declared])
   return result
 }

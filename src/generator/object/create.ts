@@ -11,10 +11,10 @@ import {
   atf_binding, atf_expression_type, atf_statement_next,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { names_path, names_words, names_Members, names_Subject, names_Function, names_Number, names_Platform, names_vendor } from "../names"
+import { names_path, names_words, names_member, names_Type, names_Subject, names_Function, names_Number, names_Platform, names_vendor } from "../names"
 import { header_label, module_sections, module_Sections, type module_Group } from "./header"
 import { flags_create, flags_Flags } from "../types/flags"
-import { modules_declaration, modules_body } from "../modules"
+import { modules_declaration, modules_body, modules_Owners, modules_Submodules } from "../modules"
 
 
 //______________________________________
@@ -127,11 +127,16 @@ export function object_handle (ast :astTF, module :Id, procedure :Id) :string | 
   return object_name(ast, module, entry.primitive.name)
 }
 //__________________
-export function object_member (config :object_Config, path :{ object :string[], verb :string[] }) :string[] | null {
-  if (path.verb.length === 0) return null
-  if (path.object.length < config.object.length) return null
-  if (!config.object.every((word, index) => word === path.object[index])) return null
-  return [...path.object.slice(config.object.length), ...path.verb]
+export function object_member (config :object_Config, path :{ object :string[], verb :string[] }, first :string | null = null) :string[] | null {
+  const parent  = config.object.slice(0, -1)
+  const owned   = config.object.every((word, index) => word === path.object[index])
+  const handled = first === config.handle && parent.length > 0 && parent.every((word, index) => word === path.object[index])
+  if (!owned && !handled) return null
+  const rest = path.object.slice(owned ? config.object.length : parent.length)
+  if (!owned && (modules_Submodules[parent[0] ?? ""] ?? []).includes(rest[0] ?? "")) return null
+  if (Object.values(modules_Owners).includes(rest[0] ?? "")) return null
+  const result = [...rest, ...path.verb]
+  return result.length === 0 ? null : result
 }
 //__________________
 export function object_member_unique (members :{ name :string[] }[], member :string[], vendor :string | null) :string[] {
@@ -155,7 +160,7 @@ export function object_pointer (spec :astTF, module :Id, type :Id, tags :string[
   const name = object_name(spec, module, atf_procedure(spec, entry.procedure.id).name)
   if (!name.startsWith(names_Function.prefix)) return null
   const command = names_Subject + name.slice(names_Function.prefix.length)
-  const member  = object_member(config, names_path(command, tags))
+  const member  = object_member(config, names_path(command, tags), object_handle(spec, module, entry.procedure.id))
   if (member === null) return null
   return { name: member.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(""), command }
 }
@@ -192,8 +197,10 @@ export function object_type (config :object_Config, name :string, tags :string[]
   const vendor = names_vendor(config.handle, tags) ?? ""
   const handle = config.handle.slice(0, config.handle.length - vendor.length)
   const member = name.endsWith(vendor) ? name.slice(0, name.length - vendor.length) : name
-  if (!member.startsWith(handle) || member === handle) return null
-  return names_Members[member.slice(handle.length)] ?? null
+  const object = names_Type + config.object.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")
+  const prefix = [handle, object].find((entry) => member.startsWith(entry) && member !== entry)
+  if (prefix === undefined) return null
+  return names_member(member.slice(prefix.length))
 }
 
 
@@ -215,7 +222,7 @@ export function object_create (spec :astTF, tags :string[], config :object_Confi
       const statement = atf_statement(spec, current)
       if ("procedure" in statement) {
         const name   = object_name(spec, source, atf_procedure(spec, (statement.procedure as { id :Id }).id).name)
-        const member = object_member(config, names_path(name, tags))
+        const member = object_member(config, names_path(name, tags), object_handle(spec, source, (statement.procedure as { id :Id }).id))
         if (member !== null) {
           const command   = atf_copy_statement(spec, source, result, module, current)
           const procedure = atf_procedure(result, (atf_statement(result, command).procedure as { id :Id }).id)

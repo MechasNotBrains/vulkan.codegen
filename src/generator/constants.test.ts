@@ -10,7 +10,7 @@ import {
   atf_statement_chain, atf_module,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { constants_names, constants_declare, constants_alias, constants_Spec } from "./constants"
+import { constants_names, constants_declare, constants_module, constants_alias, constants_Spec } from "./constants"
 import { modules_declarations, modules_Paths } from "./modules"
 
 
@@ -77,6 +77,25 @@ describe("mvulkan.generator | constants", () => {
       atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "VK_WOBBLE_SIZE_EXT"), value: atf_add_expression_literal(ast, module, 0, "8") }) } }),
     ])
     expect(modules_declarations(constants_declare(ast, Tags, {}).base as astTF)).toEqual(["wobble_size", "wobble_size"])
+  })
+
+  it("must leave the constants of a skipped module out", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: constants_Spec, source: "" })
+    atf_module(ast, module).body = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "VK_QUEUE_FAMILY_IGNORED"), value: atf_add_expression_literal(ast, module, 0, "4294967295") }) } })
+    expect(constants_declare(ast, Tags, {}, ["device/queue"])["device/queue"]).toBeUndefined()
+  })
+
+  it("must give the constants of a module with their namespace path", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: constants_Spec, source: "" })
+    atf_module(ast, module).body = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "VK_QUEUE_FAMILY_IGNORED"), value: atf_add_expression_literal(ast, module, 0, "4294967295") }) } })
+    const result = atf_create()
+    const target = atf_add_module(result, { path: "device/queue.atf", source: "" })
+    const listed = constants_module(ast, Tags, "device/queue", result, target)
+    expect(listed.map((entry) => entry.path)).toEqual([["family"]])
+    atf_module(result, target).body = listed[0]?.id
+    expect(modules_declarations(result)).toEqual(["Ignored"])
   })
 
   it("must create a missing module and add to an existing one", () => {
