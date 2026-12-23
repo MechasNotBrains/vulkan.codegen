@@ -279,6 +279,12 @@ describe("mvulkan.generator | run", () => {
     expect(code).toContain("type Size3 {.extern.}= object\n")
   })
 
+  it("declares ISize and ISize3 in the types module", () => {
+    const code = readFileSync(minim(modules_Paths.types), "utf8")
+    expect(code).toContain("type ISize {.extern.}= object\n")
+    expect(code).toContain("type ISize3 {.extern.}= object\n")
+  })
+
   it("declares the queue family constants in the family namespace of the queue module", () => {
     expect(readFileSync(minim("device/queue.atf"), "utf8")).toMatch(/namespace family:\n(  .*\n)*  const Ignored :u32= 4294967295\n/)
     expect(readFileSync(minim(modules_Paths.base), "utf8")).not.toContain("queue_family_ignored")
@@ -305,6 +311,13 @@ describe("mvulkan.generator | run", () => {
     expect(code).toContain("type Barrier2 {.extern.}= object\n")
   })
 
+  it("generates the buffer object", () => {
+    const code = readFileSync(minim("buffer.atf"), "utf8")
+    expect(code).toContain("type Buffer {.backing:u64.}= enum\n")
+    expect(code).toContain(" = C.vkCreateBuffer\n")
+    expect(code).toContain(" = C.vkBindBufferMemory\n")
+  })
+
   it("declares the barriers in the buffer module", () => {
     const code = readFileSync(minim("buffer.atf"), "utf8")
     expect(code).toContain("type Barrier {.extern.}= object\n")
@@ -321,6 +334,20 @@ describe("mvulkan.generator | run", () => {
     const code = readFileSync(minim("pipeline.atf"), "utf8")
     expect(code).toContain("type StageFlag {.backing:i32.}= enum\n")
     expect(code).toContain("type Stage = vk.Flags32[vk.pipeline.StageFlag]\n")
+  })
+
+  it("generates the memory object", () => {
+    const code = readFileSync(minim("memory.atf"), "utf8")
+    expect(code).toContain(" = C.vkAllocateMemory\n")
+    expect(code).toContain(" = C.vkFreeMemory\n")
+    expect(code).toContain(" = C.vkMapMemory\n")
+    expect(code).toContain("type allocate_args {.extern.}= object\n")
+  })
+
+  it("adds supports to the requirements of the memory module", () => {
+    const code = readFileSync(minim("memory.atf"), "utf8")
+    expect(code).toContain("import @std {.private.}\n")
+    expect(code).toContain("  proc supports (R :ptr Requirements; id :usize) :bool=\n")
   })
 
   it("declares the access flags in the memory module", () => {

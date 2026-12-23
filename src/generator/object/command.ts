@@ -17,9 +17,9 @@ export const pool_Config :object_Config= {
   object : ["command", "pool"],
 }
 //__________________
-export const buffer_Key    = "command" + modules_Separator + "buffer"
-export const buffer_Config :object_Config= {
-  path   : modules_path(buffer_Key),
+export const command_buffer_Key    = "command" + modules_Separator + "buffer"
+export const command_buffer_Config :object_Config= {
+  path   : modules_path(command_buffer_Key),
   handle : "VkCommandBuffer",
   type   : "Buffer",
   object : ["command", "buffer"],

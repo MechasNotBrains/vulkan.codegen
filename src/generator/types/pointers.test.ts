@@ -114,6 +114,14 @@ describe("mvulkan.generator.types.pointers | convert", () => {
     expect((atf_type(ast, types[1] ?? 0) as Pointer).ptr.mutable).toBe(true)
   })
 
+  it("must mark both pointers of a pointer to a mutable optional pointer to mutable data as mutable", () => {
+    const { ast, types } = ast_create(true, [true, true])
+    ;(atf_type(ast, types[1] ?? 0) as { ptr :{ optional ?:boolean } }).ptr.optional = true
+    pointers_convert(ast)
+    expect((atf_type(ast, types[1] ?? 0) as Pointer).ptr.mutable).toBe(true)
+    expect((atf_type(ast, types[2] ?? 0) as Pointer).ptr.mutable).toBe(true)
+  })
+
   it("must read an inner pointer's mutability before converting it", () => {
     const { ast, types } = ast_create(false, [true, true])
     pointers_convert(ast)

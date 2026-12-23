@@ -95,11 +95,19 @@ export const names_Parents = ["CreateInfo"]
 export const names_Info    = { pattern: /^([A-Z][A-Za-z]*)Info([0-9]*)$/, suffix: "_args", member: /_args[0-9]*$/ }
 //__________________
 export function names_member_is (member :string) :boolean {
-  return Object.values(names_Members).includes(member) || names_Info.member.test(member)
+  return Object.values(names_Members).includes(member) || Object.values(names_Infos).includes(member) || names_Info.member.test(member)
 }
 //__________________
 export function names_member (suffix :string) :string | null {
-  const listed = names_Members[suffix]
+  return names_Members[suffix] ?? names_member_info(suffix)
+}
+//__________________
+export const names_Infos :Record<string, string>= {
+  AllocateFlagsInfo : "AllocateFlags",
+}
+//__________________
+export function names_member_info (suffix :string) :string | null {
+  const listed = names_Infos[suffix]
   if (listed !== undefined) return listed
   const found = suffix.match(names_Info.pattern)
   if (found === null) return null
@@ -110,13 +118,23 @@ export function names_member (suffix :string) :string | null {
 export function names_handle_member (struct :string, handles :string[], tags :string[]) :string[] | null {
   const vendor = names_vendor(struct, tags) ?? ""
   const base   = struct.slice(0, struct.length - vendor.length)
-  const handle = handles
-    .filter((entry) => (names_vendor(entry, tags) ?? "") === vendor && base.startsWith(entry.slice(0, entry.length - vendor.length)))
-    .sort((left, right) => right.length - left.length)[0]
-  if (handle === undefined) return null
-  const owner  = handle.slice(0, handle.length - vendor.length)
-  const member = names_member(base.slice(owner.length))
-  return member === null ? null : [...names_type(handle, tags), member]
+  const found  = handles
+    .filter((entry) => (names_vendor(entry, tags) ?? "") === vendor)
+    .flatMap((entry) => names_handle_prefixes(entry, tags).map((prefix) => ({ handle: entry, prefix })))
+    .filter((entry) => base.startsWith(entry.prefix))
+    .sort((left, right) => right.prefix.length - left.prefix.length)[0]
+  if (found === undefined) return null
+  const suffix = base.slice(found.prefix.length)
+  const member = found.prefix === names_handle_prefixes(found.handle, tags)[0] ? names_member(suffix) : names_member_info(suffix)
+  return member === null ? null : [...names_type(found.handle, tags), member]
+}
+//__________________
+export function names_handle_prefixes (handle :string, tags :string[]) :string[] {
+  const vendor = names_vendor(handle, tags) ?? ""
+  const path   = names_type(handle, tags).slice(1)
+  const last   = path[path.length - 1] ?? ""
+  const object = last.toLowerCase() === path[path.length - 2] ? path.slice(0, -1) : path
+  return [handle.slice(0, handle.length - vendor.length), names_Type + object.map(names_pascal).join("")]
 }
 //__________________
 export const names_Fields :Record<string, string>= {
@@ -226,12 +244,16 @@ export const names_Types :Record<string, string[]>= {
   VkObjectType             : ["Object"],
   VkExtent2D               : ["Size"],
   VkExtent3D               : ["Size3"],
+  VkOffset2D               : ["ISize"],
+  VkOffset3D               : ["ISize3"],
   VkPresentModeKHR         : ["surface", "Mode"],
   VkFormat                 : ["image", "Format"],
   VkComponentMapping       : ["image", "Components"],
   VkComponentSwizzle       : ["image", "Swizzle"],
   VkColorSpaceKHR          : ["surface", "ColorSpace"],
   VkSharingMode            : ["device", "queue", "SharingMode"],
+  VkDeviceSize             : ["device", "Size"],
+  VkDeviceAddress          : ["device", "Address"],
   VkSubmitInfo             : ["device", "queue", "submit_args"],
   VkSubmitInfo2            : ["device", "queue", "submit_args2"],
   VkPresentInfoKHR         : ["device", "queue", "present_args"],
@@ -264,6 +286,7 @@ export const names_Flags :Record<string, names_FlagPair>= {
   VkAccessFlags                       : { path: ["memory"], flag: "AccessFlag", flags: "Access" },
   VkPipelineStageFlags                : { path: ["pipeline"], flag: "StageFlag", flags: "Stage" },
   VkDependencyFlags                   : { path: ["sync"], flag: "DependencyFlag", flags: "Dependency" },
+  VkMemoryAllocateFlags               : { path: ["memory"], flag: "AllocateFlag", flags: "Allocate" },
   VkCompositeAlphaFlagsKHR            : { path: ["surface"], flag: "AlphaFlag", flags: "Alpha" },
   VkDeviceQueueCreateFlags            : { path: ["device", "queue"], flag: "CreateFlag", flags: "CreateFlags" },
   VkImageCompressionFixedRateFlagsEXT : { path: ["image"], flag: "CompressionRateFixedFlag", flags: "CompressionRateFixed", prefix: "b" },
@@ -319,6 +342,8 @@ export const names_Paths :Record<string, { object :string[], verb :string[] }>= 
   vkAcquireNextImageKHR                         : { object: ["swapchain"], verb: ["next"] },
   vkQueueWaitIdle                               : { object: ["device", "queue"], verb: ["wait"] },
   vkDeviceWaitIdle                              : { object: ["device", "logical"], verb: ["wait"] },
+  vkCmdCopyBufferToImage                        : { object: ["command", "buffer"], verb: ["copy_toImage"] },
+  vkCmdCopyBufferToImage2                       : { object: ["command", "buffer"], verb: ["copy_toImage2"] },
   vkCmdClearColorImage                          : { object: ["command", "clear"], verb: ["color"] },
   vkCmdClearDepthStencilImage                   : { object: ["command", "clear"], verb: ["depthStencil"] },
   vkCmdSetDepthBounds                           : { object: ["command", "depthBounds"], verb: ["set"] },
@@ -492,7 +517,7 @@ export function names_type (
   const tag    = names_vendor(handle, tags) ?? ""
   const table  = names_Types[handle] ?? names_Types[handle.slice(0, handle.length - tag.length)]
   if (table !== undefined) return [names_Subject, ...table]
-  const pair   = names_Flags[handle]
+  const pair   = names_Flags[handle] ?? names_Flags[handle.slice(0, handle.length - tag.length)]
   if (pair !== undefined) return [names_Subject, ...pair.path, pair.flags]
   const path   = names_path(handle, tags, false).object
   const bits   = names_words(names_Bits.type)

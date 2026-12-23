@@ -83,4 +83,9 @@ describe("mvulkan.generator.types | platform declare", () => {
     expect(platform_Types.HMONITOR).toBe(platform_Pointer)
     expect(platform_Types.OHNativeWindow).toBeNull()
   })
+
+  it("has the platform buffer types as opaque types", () => {
+    expect(platform_Types.AHardwareBuffer).toBeNull()
+    expect(platform_Types.OH_NativeBuffer).toBeNull()
+  })
 })

@@ -110,11 +110,36 @@ export function object_declare (target :astTF, declared :astTF) :void {
     if (existing !== undefined && name === names_Function.namespace) continue
     const copied = atf_copy_statement(declared, 0, target, 0, current)
     if (existing === undefined) { statements.push(copied); continue }
-    let last = modules_body(target, existing)
-    while (last !== undefined && atf_statement_next(target, last) !== undefined) last = atf_statement_next(target, last)
-    if (last !== undefined) (Object.values(atf_statement(target, last))[0] as { next ?:Id }).next = modules_body(target, copied)
+    object_namespace_merge(target, existing, copied)
   }
   if (statements.length > 0) atf_module(target, 0).body = atf_statement_chain(target, statements)
+}
+//__________________
+export function object_next_set (ast :astTF, id :Id, next :Id | undefined) :void {
+  (Object.values(atf_statement(ast, id))[0] as { next ?:Id }).next = next
+}
+//__________________
+export function object_namespace_merge (ast :astTF, existing :Id, added :Id) :void {
+  const namespaces = new Map<string, Id>()
+  let last :Id | undefined = undefined
+  for (let current = modules_body(ast, existing); current !== undefined; current = atf_statement_next(ast, current)) {
+    const name = object_namespace(ast, current)
+    if (name !== null) namespaces.set(name, current)
+    last = current
+  }
+  let current = modules_body(ast, added)
+  while (current !== undefined && last !== undefined) {
+    const next  = atf_statement_next(ast, current)
+    const name  = object_namespace(ast, current)
+    const inner = name === null ? undefined : namespaces.get(name)
+    if (inner !== undefined) object_namespace_merge(ast, inner, current)
+    else {
+      object_next_set(ast, last, current)
+      object_next_set(ast, current, undefined)
+      last = current
+    }
+    current = next
+  }
 }
 //__________________
 export function object_handle (ast :astTF, module :Id, procedure :Id) :string | null {

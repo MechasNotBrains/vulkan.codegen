@@ -9,10 +9,10 @@ import {
   atf_create, atf_add_module, atf_add_identifier, atf_add_type, atf_add_procedure, atf_add_statement,
   atf_add_binding, atf_statement_chain, atf_source, atf_statement, atf_type, atf_alias, atf_expression, atf_module,
   atf_pragma_find, atf_pragma, atf_add_pragma_key, atf_add_expression_identifier, atf_pragma_filter, atf_comment,
-  atf_add_pragma, atf_add_expression_literal, atf_add_expression_type, atf_source, atf_add_expression_namespace,
+  atf_add_pragma, atf_add_expression_literal, atf_add_expression_type, atf_source, atf_add_expression_namespace, atf_statement_next,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { object_create, object_Pragmas, object_member, object_member_unique, object_pointer_name, object_platform, object_category, object_category_command, object_categories, type object_Member, object_handle, object_declare, object_type } from "./create"
+import { object_create, object_Pragmas, object_member, object_member_unique, object_pointer_name, object_platform, object_category, object_category_command, object_categories, type object_Member, object_handle, object_declare, object_type, object_next_set, object_namespace_merge } from "./create"
 import { names_path } from "../names"
 import { tests_rendered } from "../tests"
 import { instance_Config } from "./instance"
@@ -205,6 +205,50 @@ describe("mvulkan.generator.object | declare", () => {
     object_declare(target, declared)
     const code = tests_rendered(target)
     expect(code.split("namespace features").length - 1).toBe(1)
+    expect(code.indexOf("spin")).toBeLessThan(code.indexOf("turn"))
+  })
+
+  it("must set the next statement of a statement", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    const spin   = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "spin") }) } })
+    const turn   = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "turn") }) } })
+    object_next_set(ast, spin, turn)
+    expect(atf_statement_next(ast, spin)).toBe(turn)
+    object_next_set(ast, spin, undefined)
+    expect(atf_statement_next(ast, spin)).toBeUndefined()
+  })
+
+  it("must merge the namespaces of a namespace into the namespaces with the same name", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    const spin   = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "spin") }) } })
+    const turn   = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "turn") }) } })
+    const wobble = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "wobble") }) } })
+    const left   = atf_add_statement(ast, { expression: { id: atf_add_expression_namespace(ast, module, "outer", atf_add_statement(ast, { expression: { id: atf_add_expression_namespace(ast, module, "inner", spin) } })) } })
+    const right  = atf_add_statement(ast, { expression: { id: atf_add_expression_namespace(ast, module, "outer", atf_statement_chain(ast, [atf_add_statement(ast, { expression: { id: atf_add_expression_namespace(ast, module, "inner", turn) } }), wobble])) } })
+    object_namespace_merge(ast, left, right)
+    atf_module(ast, module).body = left
+    const code = tests_rendered(ast)
+    expect(code.split("namespace inner").length - 1).toBe(1)
+    expect(code.indexOf("spin")).toBeLessThan(code.indexOf("turn"))
+    expect(code.indexOf("turn")).toBeLessThan(code.indexOf("wobble"))
+  })
+
+  it("must add the contents of a nested declared namespace to the nested object namespace with the same name", () => {
+    const target = atf_create()
+    const module = atf_add_module(target, { path: "gizmo.atf", source: "" })
+    const spin   = atf_add_statement(target, { variable: { id: atf_add_binding(target, { name: atf_add_identifier(target, module, "spin") }) } })
+    const inner  = atf_add_statement(target, { expression: { id: atf_add_expression_namespace(target, module, "collection", spin) } })
+    atf_module(target, module).body = atf_add_statement(target, { expression: { id: atf_add_expression_namespace(target, module, "fuchsia", inner) } })
+    const declared = atf_create()
+    const source   = atf_add_module(declared, { path: "gizmo.atf", source: "" })
+    const turn     = atf_add_statement(declared, { variable: { id: atf_add_binding(declared, { name: atf_add_identifier(declared, source, "turn") }) } })
+    const nested   = atf_add_statement(declared, { expression: { id: atf_add_expression_namespace(declared, source, "collection", turn) } })
+    atf_module(declared, source).body = atf_add_statement(declared, { expression: { id: atf_add_expression_namespace(declared, source, "fuchsia", nested) } })
+    object_declare(target, declared)
+    const code = tests_rendered(target)
+    expect(code.split("namespace collection").length - 1).toBe(1)
     expect(code.indexOf("spin")).toBeLessThan(code.indexOf("turn"))
   })
 })

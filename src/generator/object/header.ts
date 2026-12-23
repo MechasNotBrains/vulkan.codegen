@@ -209,12 +209,25 @@ export function header_path (ast :astTF, module :Id, id :Id) :string[] {
   return [...header_path(ast, module, expression.affix.left), ...header_path(ast, module, expression.affix.right)]
 }
 //__________________
+export function header_instantiation (ast :astTF, id :Id | undefined) :Id | undefined {
+  if (id === undefined) return undefined
+  const expression = atf_expression(ast, id)
+  if (!("type" in expression)) return undefined
+  const type = atf_type(ast, expression.type.id)
+  return "primitive" in type ? type.primitive.instantiation : undefined
+}
+//__________________
 export function header_paths (ast :astTF, module :Id) :string[][] {
   const found :string[][]= []
   atf_walk(ast, module, { expression: (id) => {
-    if (!("affix" in atf_expression(ast, id))) return
+    const expression = atf_expression(ast, id)
+    if (!("affix" in expression)) return
     const path = header_path(ast, module, id)
     if (path[0] === names_Subject) found.push(path)
+    const inner = header_instantiation(ast, expression.affix.right)
+    if (inner === undefined) return
+    const instantiated = header_path(ast, module, inner)
+    if (instantiated[0] === names_Subject) found.push(instantiated)
   }})
   const joined = found.map((path) => path.join("."))
   return found.filter((path, index) => {
@@ -273,7 +286,8 @@ export function header_object (ast :astTF, module :Id, handle :string, tags :str
   const path       = names_type(handle, tags)
   const type       = path[path.length - 1] ?? ""
   const lower      = type.toLowerCase()
-  const namespaces = path.slice(1, -1)
+  const nested     = path.slice(1, -1)
+  const namespaces = nested.length === 1 && nested[0] === lower ? [] : nested
   let   inner      = [
     header_alias(ast, module, lower, atf_add_expression_identifier(ast, module, header_This), false),
     header_alias(ast, module, type, atf_add_expression_affix_dot(ast, module, [header_This, type]), false),

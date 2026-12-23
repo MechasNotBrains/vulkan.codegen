@@ -21,11 +21,13 @@ import { surface_Config, surface_Key } from "./object/surface"
 import { swapchain_Config, swapchain_Key } from "./object/swapchain"
 import { image_Config, image_Key } from "./object/image"
 import { semaphore_Config, semaphore_Key, fence_Config, fence_Key, event_Config, event_Key } from "./object/sync"
-import { pool_Config, pool_Key, buffer_Config, buffer_Key } from "./object/command"
+import { pool_Config, pool_Key, command_buffer_Config, command_buffer_Key } from "./object/command"
+import { buffer_Config, buffer_Key } from "./object/buffer"
 import { physical_Config, physical_Key } from "./object/physical"
 import { logical_Config, logical_Key } from "./object/logical"
 import { queue_Config, queue_Key } from "./object/queue"
 import { result_module } from "./object/result"
+import { memory_module, memory_Config, memory_Key } from "./object/memory"
 import { functions_module, functions_convert } from "./functions"
 import { constants_names, constants_declare } from "./constants"
 import { defines_names, defines_declare } from "./types/defines"
@@ -151,10 +153,17 @@ export function generator_run (
   const pool       = object_create(ast, tags, pool_Config)
   object_declare(pool, declare_module(ast, [], pool_Key, tags, owners, handles, true))
   generator_module_convert(pool, handles, tags, owners, constants, defines, structures)
+  const command_buffer = object_create(ast, tags, command_buffer_Config)
+  object_declare(command_buffer, declare_module(ast, [], command_buffer_Key, tags, owners, handles, true))
+  generator_module_convert(command_buffer, handles, tags, owners, constants, defines, structures)
   const buffer     = object_create(ast, tags, buffer_Config)
-  object_declare(buffer, declare_module(ast, [], buffer_Key, tags, owners, handles, true))
+  object_declare(buffer, declare_module(ast, declare_names(buffer_Key), buffer_Key, tags, owners, handles, true))
   generator_module_convert(buffer, handles, tags, owners, constants, defines, structures)
-  const objects    = { [physical_Key]: physical, [logical_Key]: logical, [queue_Key]: queue, [image_Key]: image, [semaphore_Key]: semaphore, [fence_Key]: fence, [event_Key]: event, [pool_Key]: pool, [buffer_Key]: buffer }
+  const memory     = object_create(ast, tags, memory_Config)
+  object_declare(memory, declare_module(ast, declare_names(memory_Key), memory_Key, tags, owners, handles, true))
+  generator_module_convert(memory, handles, tags, owners, constants, defines, structures)
+  memory_module(memory)
+  const objects    = { [physical_Key]: physical, [logical_Key]: logical, [queue_Key]: queue, [image_Key]: image, [semaphore_Key]: semaphore, [fence_Key]: fence, [event_Key]: event, [pool_Key]: pool, [command_buffer_Key]: command_buffer, [buffer_Key]: buffer, [memory_Key]: memory }
   const functions  = functions_module(ast, tags, owners)
   generator_module_convert(functions, handles, tags, owners, constants, defines, structures)
   const typesAst   = types_module(ast, tags)
@@ -177,13 +186,15 @@ export function generator_run (
     ...header_object(fence, 0, fence_Config.handle, tags, registry),
     ...header_object(event, 0, event_Config.handle, tags, registry),
     ...header_object(pool, 0, pool_Config.handle, tags, registry),
+    ...header_object(command_buffer, 0, command_buffer_Config.handle, tags, registry),
     ...header_object(buffer, 0, buffer_Config.handle, tags, registry),
+    ...header_object(memory, 0, memory_Config.handle, tags, registry),
     ...header_types(typesAst, 0, registry),
     ...[functions, ...Object.values(declared)].flatMap((module) => header_module(module, 0, registry)),
     ...Object.values(generated).flatMap((module) => header_members_unresolved(module, 0, members)),
   ])].sort()
   if (unresolved.length > 0) generator_error("Names that no module declares:", unresolved.join(", "))
-  for (const module of [typesAst, functions, ...Object.values(declared), object, surface, swapchain, physical, logical, queue, image, semaphore, fence, event, pool, buffer]) {
+  for (const module of [typesAst, functions, ...Object.values(declared), object, surface, swapchain, physical, logical, queue, image, semaphore, fence, event, pool, command_buffer, buffer, memory]) {
     const written = generator_module_write(root, output, outdir, module)
     if (written !== 0) return written
   }

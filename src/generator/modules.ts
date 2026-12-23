@@ -58,6 +58,8 @@ export const modules_Declared :Record<string, modules_Key>= {
   Object      : "types",
   Size        : "types",
   Size3       : "types",
+  ISize       : "types",
+  ISize3      : "types",
   clear       : "types",
   Result      : "result",
   Allocator   : "allocator",

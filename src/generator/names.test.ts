@@ -13,7 +13,7 @@ import {
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import {
-  names_path, names_type, names_parent, names_member, names_member_is, names_handle_member, names_words, names_collisions, names_Tagged, names_Platforms, names_platform_types, names_rename_type, names_kinds, names_handles, names_commands, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
+  names_path, names_type, names_parent, names_member, names_member_info, names_member_is, names_handle_member, names_handle_prefixes, names_words, names_collisions, names_Tagged, names_Platforms, names_platform_types, names_rename_type, names_kinds, names_handles, names_commands, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
   names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_define, names_Arguments, names_enum_values, names_structures, names_Paths, names_platforms, names_Presentation, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values, names_Phrases, names_Types, names_Namespaces,
 } from "./names"
 import { tests_rendered } from "./tests"
@@ -81,6 +81,42 @@ describe("mvulkan.generator.names | rename", () => {
 
   it("must give the member of the longest handle that starts the struct name", () => {
     expect(names_handle_member("VkCommandBufferBeginInfo", ["VkCommandPool", "VkCommandBuffer"], Tags)).toEqual(["vk", "command", "Buffer", "begin_args"])
+  })
+
+  it("must give the member of a struct named with the object path of its handle", () => {
+    expect(names_handle_member("VkMemoryAllocateInfo", ["VkDeviceMemory"], Tags)).toEqual(["vk", "memory", "Memory", "allocate_args"])
+  })
+
+  it("must give the prefixes of a handle: its name and its object path", () => {
+    expect(names_handle_prefixes("VkDeviceMemory", Tags)).toEqual(["VkDeviceMemory", "VkMemory"])
+    expect(names_handle_prefixes("VkQueue", Tags)).toEqual(["VkQueue", "VkDeviceQueue"])
+  })
+
+  it("must only rename an Info struct named with the object path of its handle", () => {
+    expect(names_handle_member("VkMemoryCreateFlags", ["VkDeviceMemory"], Tags)).toBeNull()
+  })
+
+  it("must rename an Info member with the Infos table before the Info rule", () => {
+    expect(names_member_info("AllocateFlagsInfo")).toBe("AllocateFlags")
+    expect(names_member_is("AllocateFlags")).toBe(true)
+  })
+
+  it("renames memory allocate flags to memory.Allocate", () => {
+    expect(names_type("VkMemoryAllocateFlags", Tags)).toEqual(["vk", "memory", "Allocate"])
+  })
+
+  it("names the device size and address device.Size and device.Address", () => {
+    expect(names_type("VkDeviceSize", Tags)).toEqual(["vk", "device", "Size"])
+    expect(names_type("VkDeviceAddress", Tags)).toEqual(["vk", "device", "Address"])
+  })
+
+  it("names a vendor alias of a flags table entry with the entry", () => {
+    expect(names_type("VkMemoryAllocateFlagsKHR", Tags)).toEqual(["vk", "memory", "Allocate"])
+  })
+
+  it("must rename an Info member with the Info rule only", () => {
+    expect(names_member_info("AllocateInfo")).toBe("allocate_args")
+    expect(names_member_info("CreateFlags")).toBeNull()
   })
 
   it("must give no member for a struct with another vendor than its handle", () => {
@@ -943,6 +979,11 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_type("VkExtent3D", Tags)).toEqual(["vk", "Size3"])
   })
 
+  it("renames offsets to ISize and ISize3", () => {
+    expect(names_type("VkOffset2D", Tags)).toEqual(["vk", "ISize"])
+    expect(names_type("VkOffset3D", Tags)).toEqual(["vk", "ISize3"])
+  })
+
   it("puts the synchronization handles in the sync module", () => {
     expect(names_type("VkSemaphore", Tags)).toEqual(["vk", "sync", "Semaphore"])
     expect(names_type("VkFence", Tags)).toEqual(["vk", "sync", "Fence"])
@@ -987,6 +1028,11 @@ describe("mvulkan.generator.names | path", () => {
 
   it("reads the Cmd word as command", () => {
     expect(names_path("vkCmdPipelineBarrier", Tags).object).toEqual(["command", "pipeline", "barrier"])
+  })
+
+  it("names the buffer to image copy commands copy_toImage", () => {
+    expect(names_path("vkCmdCopyBufferToImage", Tags)).toMatchObject({ object: ["command", "buffer"], verb: ["copy_toImage"] })
+    expect(names_path("vkCmdCopyBufferToImage2", Tags)).toMatchObject({ object: ["command", "buffer"], verb: ["copy_toImage2"] })
   })
 
   it("names the image clear commands clear.color and clear.depthStencil", () => {

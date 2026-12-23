@@ -224,10 +224,25 @@ describe("mvulkan.generator.object | header imports", () => {
     expect(tests_rendered(ast)).not.toContain("namespace vk")
   })
 
+  it("must alias the module of an object named after its own module to This", () => {
+    const { ast, module } = module_create("memory.atf", [["vk", "memory", "allocate_args"]])
+    header_object(ast, module, "VkDeviceMemory", [], modules_registry({}))
+    const code = tests_rendered(ast)
+    expect(code).toContain("namespace vk {.private.}:\n  alias memory = This\n  alias Memory = This.Memory\n")
+    expect(code).not.toContain("namespace memory:")
+  })
+
   it("must import a module with the name of a nested object", () => {
     const { ast, module } = module_create("command/buffer.atf", [["vk", "buffer", "Barrier"]])
     header_object(ast, module, "VkCommandBuffer", [], modules_registry({}))
     expect(tests_rendered(ast)).toContain("  import ../buffer\n")
+  })
+
+  it("must find the paths used in the instantiation of a type", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "gizmo.atf", source: "" })
+    atf_module(ast, module).body = flags_set(ast, module, "Flags32", ["vk", "gizmo"], "", "Flag", "Flags")
+    expect(header_paths(ast, module).map((path) => path.join("."))).toContain("vk.gizmo.Flag")
   })
 
   it("must find the names used in the instantiation of a type", () => {

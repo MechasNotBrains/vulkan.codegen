@@ -34,6 +34,8 @@ export const platform_Types :Record<string, string | null>= {
   IDirectFB        : null,
   IDirectFBSurface : null,
   ubm_device       : null,
+  AHardwareBuffer  : null,
+  OH_NativeBuffer  : null,
 }
 
 
