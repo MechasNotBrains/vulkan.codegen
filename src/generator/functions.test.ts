@@ -198,7 +198,7 @@ describe("mvulkan.generator | functions declarations", () => {
     expect(functions_declarations_from(spec, -1, Tags, owners, "gizmo", result, module)).toEqual([])
   })
 
-  it("must skip the function pointer of a command that is an alias of another command", () => {
+  it("must skip the function pointer of a function that is an alias of another function", () => {
     const spec   = pointers_spec_create(["PFN_vkCreateGizmoSpin", "PFN_vkCreateGizmoSpinKHR"], names_Commands)
     const alias  = spec.data.procedures[1]
     if (alias !== undefined) alias.pragmas = atf_add_pragma(spec, { key: atf_add_expression_identifier(spec, 0, "alias"), value: atf_add_expression_identifier(spec, 0, "PFN_vkCreateGizmoSpin") })
@@ -208,7 +208,7 @@ describe("mvulkan.generator | functions declarations", () => {
     expect(functions_declarations_from(spec, 0, Tags, owners, "gizmo", result, module).length).toBe(1)
   })
 
-  it("must list the function pointers of the spec commands", () => {
+  it("must list the function pointers of the spec functions", () => {
     const spec   = pointers_spec_create(["PFN_vkCreateGizmoSpin"], names_Commands)
     const result = atf_create()
     const module = atf_add_module(result, { path: "gizmo.atf", source: "" })

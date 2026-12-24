@@ -145,4 +145,9 @@ describe("mvulkan.generator.types | module", () => {
     const code = tests_rendered(types_module(spec_create(), ["KHR"]))
     expect(code).toContain("  proc ok (B :ptr Bool) :bool=\n    return B.data\n")
   })
+
+  it("must declare from on Bool, creating it from a bool", () => {
+    const code = tests_rendered(types_module(spec_create(), ["KHR"]))
+    expect(code).toContain("  proc from (value :bool) :Bool=\n    return (data: value)\n")
+  })
 })

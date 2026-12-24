@@ -8,13 +8,13 @@ import {
   atf_create, atf_add_module, atf_add_identifier, atf_add_alias, atf_add_statement, atf_add_expression_affix_dot,
   atf_add_expression_namespace, atf_add_pragma_key, atf_pragma, atf_pragma_find, atf_add_depth, atf_statement_depth_set,
   atf_statement_chain, atf_copy_statement, atf_source, atf_statement, atf_type, atf_procedure, atf_module,
-  atf_binding, atf_expression_type, atf_statement_next,
+  atf_binding, atf_expression_type, atf_statement_next, atf_walk,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { names_path, names_words, names_member, names_Type, names_Subject, names_Function, names_Number, names_Platform, names_vendor } from "../names"
+import { names_path, names_words, names_member, names_Type, names_Subject, names_Function, names_Number, names_Platform, names_vendor, names_handle_member, names_Types, names_Extending, names_type, names_Owned } from "../names"
 import { header_label, module_sections, module_Sections, type module_Group } from "./header"
 import { flags_create, flags_Flags } from "../types/flags"
-import { modules_declaration, modules_body, modules_Owners, modules_Submodules } from "../modules"
+import { modules_declaration, modules_body, modules_Owners, modules_Submodules, modules_Separator, modules_Extension } from "../modules"
 
 
 //______________________________________
@@ -33,7 +33,7 @@ export const object_Aliased   = "alias"
 export const object_Tag       = "_"
 export const object_Pragmas   = [object_Extern, "nullable", "many", "inline", "sentinel", "opaque", "packed"]
 //__________________
-export const object_Sections  = { commands: "C Functions", aliases: "Aliases" }
+export const object_Sections  = { functions: "C Functions", aliases: "Aliases" }
 export const object_Subtypes  = "Subtypes"
 export const object_Process   = "Process"
 export const object_Categories :Record<string, string>= {
@@ -49,8 +49,8 @@ export function object_category (member :string[]) :string {
   return object_Categories[verb.replace(names_Number, "")] ?? object_Process
 }
 //__________________
-export function object_category_command (command :string) :string {
-  return object_Categories[names_words(command)[0] ?? ""] ?? object_Process
+export function object_category_function (name :string) :string {
+  return object_Categories[names_words(name)[0] ?? ""] ?? object_Process
 }
 //__________________
 export type object_Member = { name :string[], target :string }
@@ -60,11 +60,11 @@ export function object_categories (members :object_Member[]) :Map<object_Member,
   for (const member of members) {
     if (member.name.length < 2) continue
     const first    = member.name[0] ?? ""
-    const category = object_category_command(member.target)
+    const category = object_category_function(member.target)
     const existing = namespaces.get(first)
     if (existing === undefined || order.indexOf(category) < order.indexOf(existing)) namespaces.set(first, category)
   }
-  return new Map(members.map((member) => [member, member.name.length < 2 ? object_category_command(member.target) : namespaces.get(member.name[0] ?? "") ?? object_Process]))
+  return new Map(members.map((member) => [member, member.name.length < 2 ? object_category_function(member.target) : namespaces.get(member.name[0] ?? "") ?? object_Process]))
 }
 
 
@@ -152,6 +152,61 @@ export function object_handle (ast :astTF, module :Id, procedure :Id) :string | 
   return object_name(ast, module, entry.primitive.name)
 }
 //__________________
+export function object_type_name (ast :astTF, module :Id, dataType :Id | undefined) :string | null {
+  let current = dataType
+  while (current !== undefined) {
+    const entry = atf_expression_type(ast, current)
+    if ("ptr" in entry) { current = entry.ptr.target; continue }
+    if ("primitive" in entry) return object_name(ast, module, entry.primitive.name)
+    if (!("array" in entry)) return null
+    const element = atf_type(ast, entry.array.element as Id)
+    return "primitive" in element ? object_name(ast, module, element.primitive.name) : null
+  }
+  return null
+}
+//__________________
+export function object_arguments (ast :astTF, module :Id, procedure :Id) :string[] {
+  const result :string[]= []
+  for (let argument = atf_procedure(ast, procedure).arguments as Id | undefined; argument !== undefined; argument = atf_binding(ast, argument).next as Id | undefined) {
+    const name = object_type_name(ast, module, atf_binding(ast, argument).dataType)
+    if (name !== null) result.push(name)
+  }
+  return result
+}
+//__________________
+export function object_structs (ast :astTF) :Map<string, string[]> {
+  const result = new Map<string, string[]>()
+  for (let module = 0; module < ast.data.modules.length; module++) {
+    atf_walk(ast, module, { type: (id) => {
+      const entry = atf_type(ast, id)
+      if (!("object" in entry) || entry.object.name === undefined) return
+      const fields :string[]= []
+      for (let current = entry.object.fields as Id | undefined; current !== undefined; current = atf_statement_next(ast, current)) {
+        const statement = atf_statement(ast, current)
+        if (!("variable" in statement)) continue
+        const name = object_type_name(ast, module, atf_binding(ast, statement.variable.id).dataType)
+        if (name !== null) fields.push(name)
+      }
+      result.set(object_name(ast, module, entry.object.name), fields)
+    }})
+  }
+  return result
+}
+//__________________
+export function object_isMember (config :object_Config, args :string[], tags :string[], handles :string[] = []) :boolean {
+  const owner = names_type(config.handle, tags).join(".")
+  const known = handles.includes(config.handle) ? handles : [...handles, config.handle]
+  return args.some((type) => {
+    if (type === config.handle) return true
+    const member = names_handle_member(type, known, tags)
+    return member !== null && member.slice(0, -1).join(".") === owner
+  })
+}
+//__________________
+export function object_module_path (config :object_Config) :string[] {
+  return config.path.slice(0, -modules_Extension.length).split(modules_Separator)
+}
+//__________________
 export function object_member (config :object_Config, path :{ object :string[], verb :string[] }, first :string | null = null) :string[] | null {
   const parent  = config.object.slice(0, -1)
   const owned   = config.object.every((word, index) => word === path.object[index])
@@ -159,6 +214,7 @@ export function object_member (config :object_Config, path :{ object :string[], 
   if (!owned && !handled) return null
   const rest = path.object.slice(owned ? config.object.length : parent.length)
   if (!owned && (modules_Submodules[parent[0] ?? ""] ?? []).includes(rest[0] ?? "")) return null
+  if (owned && (modules_Submodules[config.object.join(modules_Separator)] ?? []).includes(rest[0] ?? "")) return null
   if (Object.values(modules_Owners).includes(rest[0] ?? "")) return null
   const result = [...rest, ...path.verb]
   return result.length === 0 ? null : result
@@ -179,15 +235,15 @@ export function object_pointer_name (member :string[]) :string {
   return member.flatMap((word) => word.split(object_Tag)).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")
 }
 //__________________
-export function object_pointer (spec :astTF, module :Id, type :Id, tags :string[], config :object_Config) :{ name :string, command :string } | null {
+export function object_pointer (spec :astTF, module :Id, type :Id, tags :string[], config :object_Config) :{ name :string, target :string } | null {
   const entry = atf_type(spec, type)
   if (!("procedure" in entry)) return null
   const name = object_name(spec, module, atf_procedure(spec, entry.procedure.id).name)
   if (!name.startsWith(names_Function.prefix)) return null
-  const command = names_Subject + name.slice(names_Function.prefix.length)
-  const member  = object_member(config, names_path(command, tags), object_handle(spec, module, entry.procedure.id))
+  const target  = names_Subject + name.slice(names_Function.prefix.length)
+  const member  = object_member(config, names_path(target, tags), object_handle(spec, module, entry.procedure.id))
   if (member === null) return null
-  return { name: member.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(""), command }
+  return { name: member.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(""), target }
 }
 //__________________
 export type object_Alias = { name :string[], target :string[] }
@@ -217,44 +273,55 @@ export function object_aliases (ast :astTF, module :Id, members :object_Alias[],
   return result
 }
 //__________________
-export function object_type (config :object_Config, name :string, tags :string[]) :string | null {
-  if (name === config.handle) return null
+export function object_type (config :object_Config, name :string, tags :string[], handles :string[] = []) :string | null {
+  const owned = names_Owned[name]
+  if (owned !== undefined) return owned.handle === config.handle ? owned.member : null
+  if (name === config.handle || names_Types[name] !== undefined) return null
   const vendor = names_vendor(config.handle, tags) ?? ""
   const handle = config.handle.slice(0, config.handle.length - vendor.length)
   const member = name.endsWith(vendor) ? name.slice(0, name.length - vendor.length) : name
   const object = names_Type + config.object.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")
   const prefix = [handle, object].find((entry) => member.startsWith(entry) && member !== entry)
   if (prefix === undefined) return null
-  return names_member(member.slice(prefix.length))
+  const longer = handles.some((other) => other.length > prefix.length && other !== config.handle && member.startsWith(other.slice(0, other.length - (names_vendor(other, tags) ?? "").length)))
+  if (longer) return null
+  return names_member(member.slice(prefix.length), names_Extending.has(name))
 }
 
 
 //______________________________________
 // @section Object: Create
 //____________________________
-export function object_create (spec :astTF, tags :string[], config :object_Config) :astTF {
+export function object_create (spec :astTF, tags :string[], config :object_Config, handles :string[] = []) :astTF {
   const result     = atf_create()
   const module     = atf_add_module(result, { path: config.path, source: "" })
   const groups     :module_Group[]= []
-  const commands   :Id[]= []
+  const functions  :Id[]= []
   const types      :Id[]= []
-  const pointers   :{ id :Id, command :string }[]= []
+  const pointers   :{ id :Id, target :string }[]= []
   const members    :{ name :string[], target :string }[]= []
   let   handle     :Id | null = null
+  const structs    = object_structs(spec)
   for (let source = 0; source < spec.data.modules.length; source++) {
     let current = atf_module(spec, source).body
     while (current !== undefined) {
       const statement = atf_statement(spec, current)
       if ("procedure" in statement) {
-        const name   = object_name(spec, source, atf_procedure(spec, (statement.procedure as { id :Id }).id).name)
-        const member = object_member(config, names_path(name, tags), object_handle(spec, source, (statement.procedure as { id :Id }).id))
+        const id      = (statement.procedure as { id :Id }).id
+        const name    = object_name(spec, source, atf_procedure(spec, id).name)
+        const first   = object_handle(spec, source, id)
+        const args    = object_arguments(spec, source, id)
+        const fields  = args.flatMap((arg) => structs.get(arg) ?? [])
+        const other   = args.some((arg) => handles.includes(arg) && arg !== first && arg !== config.handle)
+        const foreign = other && !object_isMember(config, args, tags, handles) && !fields.includes(config.handle)
+        const member  = foreign ? null : object_member(config, names_path(name, tags), first)
         if (member !== null) {
-          const command   = atf_copy_statement(spec, source, result, module, current)
-          const procedure = atf_procedure(result, (atf_statement(result, command).procedure as { id :Id }).id)
+          const copied    = atf_copy_statement(spec, source, result, module, current)
+          const procedure = atf_procedure(result, (atf_statement(result, copied).procedure as { id :Id }).id)
           const extern    = atf_add_pragma_key(result, module, object_Extern)
           atf_pragma(result, extern).next = procedure.pragmas
           procedure.pragmas = extern
-          commands.push(command)
+          functions.push(copied)
           const aliased  = atf_pragma_find(spec, source, atf_procedure(spec, (statement.procedure as { id :Id }).id).pragmas, object_Aliased) !== null
           const platform = object_platform(atf_module(spec, source).path)
           const path     = platform === null ? member : [platform, ...member]
@@ -267,11 +334,11 @@ export function object_create (spec :astTF, tags :string[], config :object_Confi
           const copied = atf_copy_statement(spec, source, result, module, current)
           const copy   = atf_type(result, (atf_statement(result, copied).type as { id :Id }).id)
           if ("procedure" in copy) atf_procedure(result, copy.procedure.id).name = atf_add_identifier(result, module, pointer.name)
-          pointers.push({ id: copied, command: pointer.command })
+          pointers.push({ id: copied, target: pointer.target })
         }
         const entry = Object.values(atf_type(spec, (statement.type as { id :Id }).id))[0] as { name ?:Identifier }
         const name  = entry.name === undefined ? "" : object_name(spec, source, entry.name)
-        const type  = object_type(config, name, tags)
+        const type  = object_type(config, name, tags, handles)
         if (name === config.handle) handle = atf_copy_statement(spec, source, result, module, current)
         else if (type === flags_Flags) types.push(...flags_create(spec, source, (statement.type as { id :Id }).id, tags, result, module))
         else if (type !== null) {
@@ -290,9 +357,9 @@ export function object_create (spec :astTF, tags :string[], config :object_Confi
       current = object_next(spec, current)
     }
   }
-  const declared = pointers.filter((pointer) => members.some((member) => member.target === pointer.command)).map((pointer) => pointer.id)
+  const declared = pointers.filter((pointer) => members.some((member) => member.target === pointer.target)).map((pointer) => pointer.id)
   for (const pointer of pointers) {
-    const member = members.find((entry) => entry.target === pointer.command)
+    const member = members.find((entry) => entry.target === pointer.target)
     const copy   = atf_type(result, (atf_statement(result, pointer.id).type as { id :Id }).id)
     if (member !== undefined && "procedure" in copy) atf_procedure(result, copy.procedure.id).name = atf_add_identifier(result, module, object_pointer_name(member.name))
   }
@@ -301,9 +368,9 @@ export function object_create (spec :astTF, tags :string[], config :object_Confi
     object.name  = atf_add_identifier(result, module, config.type)
     const subtypes = types.map((id) => {
       const subtype = object_name(result, module, (Object.values(atf_type(result, (atf_statement(result, id).type as { id :Id }).id))[0] as { name :Identifier }).name)
-      return { name: [subtype], target: [names_Subject, ...config.object, subtype] }
+      return { name: [subtype], target: [names_Subject, ...object_module_path(config), subtype] }
     })
-    if (declared.length > 0) subtypes.push({ name: [names_Function.namespace], target: [names_Subject, ...config.object, names_Function.namespace] })
+    if (declared.length > 0) subtypes.push({ name: [names_Function.namespace], target: [names_Subject, ...object_module_path(config), names_Function.namespace] })
     const fields :Id[]= subtypes.length === 0 ? [] : [header_label(result, module, object_Subtypes), ...object_aliases(result, module, subtypes, 1)]
     const categories = object_categories(members)
     for (const category of new Set([...Object.values(object_Categories), object_Process])) {
@@ -324,8 +391,8 @@ export function object_create (spec :astTF, tags :string[], config :object_Confi
       { name: object_Sections.aliases, statements: object_aliases(result, module, members.map((member) => ({ name: member.name, target: [config.type, ...member.name] })), 0) },
     )
   }
-  if (commands.length > 0) groups.unshift({ name: object_Sections.commands, statements: [
-    atf_add_statement(result, { expression: { id: atf_add_expression_namespace(result, module, object_Namespace, atf_statement_chain(result, commands)) } }),
+  if (functions.length > 0) groups.unshift({ name: object_Sections.functions, statements: [
+    atf_add_statement(result, { expression: { id: atf_add_expression_namespace(result, module, object_Namespace, atf_statement_chain(result, functions)) } }),
   ] })
   module_sections(result, module, groups)
   return result

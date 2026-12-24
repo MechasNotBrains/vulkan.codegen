@@ -5,7 +5,7 @@
 import type { astTF, Id, Location, Identifier } from "@heysokam/astTF"
 import {
   atf_walk, atf_statement_next, atf_expression, atf_expression_identifier_name, atf_type, atf_source, atf_add_expression_affix_dot, atf_binding, atf_add_identifier,
-  atf_add_expression_identifier, atf_procedure, atf_statement, atf_module,
+  atf_add_expression_identifier, atf_procedure, atf_statement, atf_module, atf_pragma_find,
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import { modules_Paths, modules_Owners, modules_Base, modules_Submodules, modules_Separator, type modules_Key } from "./modules"
@@ -57,6 +57,9 @@ export const names_Words :Record<string, string>= {
 //__________________
 export const names_Phrases :Record<string, string[]>= {
   "proc addr"             : ["proc"],
+  "shader module"         : ["shader"],
+  "descriptor set layout" : ["descriptor", "layout"],
+  "descriptor sets"       : ["descriptor", "set"],
   "debug utils messenger" : ["validation", "debug"],
   "debug utils"           : ["validation", "debug"],
   "semaphore"             : ["sync", "semaphore"],
@@ -85,7 +88,7 @@ export function names_platforms (spec :astTF) :string[] {
 }
 //__________________
 export const names_Prefix   = /^(pfn|p+)(?=[A-Z])/
-export const names_Trailing = ["enabled", "max", "min"]
+export const names_Trailing = ["enabled", "max", "min", "mag"]
 //__________________
 export const names_Members :Record<string, string>= {
   CreateInfo  : "create_args",
@@ -94,28 +97,67 @@ export const names_Members :Record<string, string>= {
 export const names_Parents = ["CreateInfo"]
 export const names_Info    = { pattern: /^([A-Z][A-Za-z]*)Info([0-9]*)$/, suffix: "_args", member: /_args[0-9]*$/ }
 //__________________
-export function names_member_is (member :string) :boolean {
-  return Object.values(names_Members).includes(member) || Object.values(names_Infos).includes(member) || names_Info.member.test(member)
+export function names_member_is (member :string, struct :string = "") :boolean {
+  return Object.values(names_Members).includes(member) || Object.values(names_Infos).includes(member) || names_Info.member.test(member) || names_Extending.has(struct)
 }
 //__________________
-export function names_member (suffix :string) :string | null {
-  return names_Members[suffix] ?? names_member_info(suffix)
+export function names_member (suffix :string, extending :boolean = false) :string | null {
+  return names_Members[suffix] ?? names_member_info(suffix, extending)
+}
+//__________________
+export const names_Extends   = "extends"
+export const names_Extending = new Set<string>()
+export function names_extending (spec :astTF) :Set<string> {
+  const result  = new Set<string>()
+  const aliases = new Map<string, string>()
+  for (let module = 0; module < spec.data.modules.length; module++) {
+    atf_walk(spec, module, { type: (id) => {
+      const entry = atf_type(spec, id)
+      if ("alias" in entry) {
+        const target = atf_expression(spec, entry.alias.target)
+        const typed  = "type" in target ? atf_type(spec, target.type.id) : null
+        const name   = "identifier" in target ? atf_expression_identifier_name(spec, module, entry.alias.target)
+                     : typed !== null && "primitive" in typed ? atf_source(spec, module, typed.primitive.name.location as Location)
+                     : null
+        if (name !== null) aliases.set(atf_source(spec, module, entry.alias.name.location as Location), name)
+        return
+      }
+      if (!("object" in entry) || entry.object.name === undefined) return
+      if (atf_pragma_find(spec, module, entry.object.pragmas, names_Extends) === null) return
+      result.add(atf_source(spec, module, (entry.object.name as Identifier).location as Location))
+    }})
+  }
+  for (const [alias, target] of aliases) if (result.has(target)) result.add(alias)
+  return result
 }
 //__________________
 export const names_Infos :Record<string, string>= {
   AllocateFlagsInfo : "AllocateFlags",
 }
 //__________________
-export function names_member_info (suffix :string) :string | null {
+export function names_member_info (suffix :string, extending :boolean = false) :string | null {
   const listed = names_Infos[suffix]
   if (listed !== undefined) return listed
   const found = suffix.match(names_Info.pattern)
   if (found === null) return null
   const name = found[1] ?? ""
+  if (extending) return name + (found[2] ?? "")
   return name.charAt(0).toLowerCase() + name.slice(1) + names_Info.suffix + (found[2] ?? "")
 }
 //__________________
+export type names_Owner = { handle :string, member :string }
+export const names_Owned :Record<string, names_Owner>= {
+  VkComputePipelineCreateInfo  : { handle: "VkPipeline", member: "create_compute_args" },
+  VkGraphicsPipelineCreateInfo : { handle: "VkPipeline", member: "create_graphics_args" },
+  VkPushConstantRange          : { handle: "VkPipelineLayout", member: "Constants" },
+  VkDescriptorPoolSize         : { handle: "VkDescriptorPool", member: "Size" },
+  VkBufferDeviceAddressInfo    : { handle: "VkBuffer", member: "address_args" },
+}
+//__________________
 export function names_handle_member (struct :string, handles :string[], tags :string[]) :string[] | null {
+  const owned = names_Owned[struct]
+  if (owned !== undefined) return handles.includes(owned.handle) ? [...names_type(owned.handle, tags), owned.member] : null
+  if (names_Types[struct] !== undefined) return null
   const vendor = names_vendor(struct, tags) ?? ""
   const base   = struct.slice(0, struct.length - vendor.length)
   const found  = handles
@@ -125,7 +167,8 @@ export function names_handle_member (struct :string, handles :string[], tags :st
     .sort((left, right) => right.prefix.length - left.prefix.length)[0]
   if (found === undefined) return null
   const suffix = base.slice(found.prefix.length)
-  const member = found.prefix === names_handle_prefixes(found.handle, tags)[0] ? names_member(suffix) : names_member_info(suffix)
+  const extending = names_Extending.has(struct)
+  const member = found.prefix === names_handle_prefixes(found.handle, tags)[0] ? names_member(suffix, extending) : names_member_info(suffix, extending)
   return member === null ? null : [...names_type(found.handle, tags), member]
 }
 //__________________
@@ -238,45 +281,102 @@ export function names_structures (spec :astTF, tags :string[]) :Map<string, stri
 }
 //__________________
 export const names_Types :Record<string, string[]>= {
-  VkFlags                  : ["Flags32"],
-  VkBool32                 : ["Bool"],
-  VkStructureType          : ["Structure"],
-  VkObjectType             : ["Object"],
-  VkExtent2D               : ["Size"],
-  VkExtent3D               : ["Size3"],
-  VkOffset2D               : ["ISize"],
-  VkOffset3D               : ["ISize3"],
-  VkPresentModeKHR         : ["surface", "Mode"],
-  VkFormat                 : ["image", "Format"],
-  VkComponentMapping       : ["image", "Components"],
-  VkComponentSwizzle       : ["image", "Swizzle"],
-  VkColorSpaceKHR          : ["surface", "ColorSpace"],
-  VkSharingMode            : ["device", "queue", "SharingMode"],
-  VkDeviceSize             : ["device", "Size"],
-  VkDeviceAddress          : ["device", "Address"],
-  VkSubmitInfo             : ["device", "queue", "submit_args"],
-  VkSubmitInfo2            : ["device", "queue", "submit_args2"],
-  VkPresentInfoKHR         : ["device", "queue", "present_args"],
-  VkClearValue             : ["clear", "Value"],
-  VkClearColorValue        : ["clear", "Color"],
-  VkClearDepthStencilValue : ["clear", "DepthStencil"],
-  VkBufferMemoryBarrier    : ["buffer", "Barrier"],
-  VkBufferMemoryBarrier2   : ["buffer", "Barrier2"],
-  VkImageMemoryBarrier     : ["image", "Barrier"],
-  VkImageMemoryBarrier2    : ["image", "Barrier2"],
-  VkSemaphore              : ["sync", "Semaphore"],
-  VkFence                  : ["sync", "Fence"],
-  VkEvent                  : ["sync", "Event"],
-  VkQueue                  : ["device", "Queue"],
-  VkDevice                 : ["device", "Logical"],
-  VkPhysicalDevice         : ["device", "Physical"],
-  VkDeviceMemory           : ["memory", "Memory"],
-  VkCommandBuffer          : ["command", "Buffer"],
-  VkResult                 : ["Result"],
-  VkAllocationCallbacks    : ["Allocator"],
-  VkApplicationInfo        : ["Application"],
-  VkLayerProperties        : ["validation", "Properties"],
-  VkExtensionProperties    : ["extensions", "Properties"],
+  VkFlags                                : ["Flags32"],
+  VkBool32                               : ["Bool"],
+  VkStructureType                        : ["Structure"],
+  VkObjectType                           : ["Object"],
+  VkExtent2D                             : ["Size"],
+  VkExtent3D                             : ["Size3"],
+  VkOffset2D                             : ["ISize"],
+  VkOffset3D                             : ["ISize3"],
+  VkRect2D                               : ["Area"],
+  VkPresentModeKHR                       : ["surface", "Mode"],
+  VkFormat                               : ["image", "Format"],
+  VkComponentMapping                     : ["image", "Components"],
+  VkComponentSwizzle                     : ["image", "Swizzle"],
+  VkSampler                              : ["image", "Sampler"],
+  VkColorSpaceKHR                        : ["surface", "ColorSpace"],
+  VkShaderModule                         : ["shader", "Shader"],
+  VkPipelineShaderStageCreateInfo        : ["shader", "stage_args"],
+  VkPipelineBindPoint                    : ["pipeline", "Kind"],
+  VkDynamicState                         : ["pipeline", "state", "Dynamic"],
+  VkPipelineDynamicStateCreateInfo       : ["pipeline", "state", "dynamic_args"],
+  VkPipelineVertexInputStateCreateInfo   : ["pipeline", "state", "vertexInput_args"],
+  VkVertexInputBindingDescription        : ["pipeline", "state", "VertexBinding"],
+  VkVertexInputAttributeDescription      : ["pipeline", "state", "VertexAttribute"],
+  VkVertexInputRate                      : ["pipeline", "state", "VertexRate"],
+  VkPipelineInputAssemblyStateCreateInfo : ["pipeline", "state", "inputAssembly_args"],
+  VkPrimitiveTopology                    : ["pipeline", "state", "Topology"],
+  VkPipelineViewportStateCreateInfo      : ["pipeline", "state", "viewport_args"],
+  VkViewport                             : ["pipeline", "state", "Viewport"],
+  VkPipelineRasterizationStateCreateInfo : ["pipeline", "state", "rasterization_args"],
+  VkPolygonMode                          : ["pipeline", "state", "Polygon"],
+  VkFrontFace                            : ["pipeline", "state", "FrontFace"],
+  VkPipelineMultisampleStateCreateInfo   : ["pipeline", "state", "multisample_args"],
+  VkSampleMask                           : ["pipeline", "state", "SampleMask"],
+  VkPipelineDepthStencilStateCreateInfo  : ["pipeline", "state", "depthStencil_args"],
+  VkPipelineTessellationStateCreateInfo  : ["pipeline", "state", "tessellation_args"],
+  VkCompareOp                            : ["pipeline", "state", "Compare"],
+  VkStencilOpState                       : ["pipeline", "state", "Stencil"],
+  VkStencilOp                            : ["pipeline", "state", "StencilOp"],
+  VkPipelineColorBlendStateCreateInfo    : ["pipeline", "state", "colorBlend_args"],
+  VkPipelineColorBlendAttachmentState    : ["pipeline", "state", "ColorBlend"],
+  VkBlendFactor                          : ["pipeline", "state", "BlendFactor"],
+  VkBlendOp                              : ["pipeline", "state", "BlendOp"],
+  VkColorBlendEquationEXT                : ["pipeline", "state", "BlendEquation"],
+  VkColorBlendAdvancedEXT                : ["pipeline", "state", "BlendAdvanced"],
+  VkBlendOverlapEXT                      : ["pipeline", "state", "BlendOverlap"],
+  VkLogicOp                              : ["pipeline", "state", "BlendLogic"],
+  VkPipelineRenderingCreateInfo          : ["pipeline", "Rendering"],
+  VkRenderingInfo                        : ["rendering", "Rendering"],
+  VkRenderingAttachmentInfo              : ["rendering", "Attachment"],
+  VkRenderPass                           : ["rendering", "Pass"],
+  VkBufferCopy                           : ["buffer", "copy_args"],
+  VkIndexType                            : ["buffer", "Index"],
+  VkQueryPool                            : ["query", "Pool"],
+  VkDebugUtilsObjectNameInfoEXT          : ["validation", "debug", "ObjectName"],
+  VkDebugUtilsObjectTagInfoEXT           : ["validation", "debug", "ObjectTag"],
+  VkDrawIndirectCommand                  : ["command", "Draw"],
+  VkDrawIndexedIndirectCommand           : ["command", "DrawIndexed"],
+  VkFilter                               : ["image", "Filter"],
+  VkBorderColor                          : ["image", "sampler", "BorderColor"],
+  VkSamplerMipmapMode                    : ["image", "sampler", "MipmapMode"],
+  VkSamplerAddressMode                   : ["image", "sampler", "AddressMode"],
+  VkSpecializationInfo                   : ["shader", "Specialization"],
+  VkSpecializationMapEntry               : ["shader", "Specialization", "Entry"],
+  VkDescriptorType                       : ["descriptor", "Type"],
+  VkDescriptorSetLayout                  : ["descriptor", "Layout"],
+  VkDescriptorSetLayoutBinding           : ["descriptor", "Binding"],
+  VkDescriptorImageInfo                  : ["descriptor", "Image"],
+  VkDescriptorBufferInfo                 : ["descriptor", "Buffer"],
+  VkWriteDescriptorSet                   : ["descriptor", "WriteSet"],
+  VkCopyDescriptorSet                    : ["descriptor", "CopySet"],
+  VkSharingMode                          : ["device", "queue", "SharingMode"],
+  VkDeviceSize                           : ["device", "Size"],
+  VkDeviceAddress                        : ["device", "Address"],
+  VkSubmitInfo                           : ["device", "queue", "submit_args"],
+  VkSubmitInfo2                          : ["device", "queue", "submit_args2"],
+  VkPresentInfoKHR                       : ["device", "queue", "present_args"],
+  VkClearValue                           : ["clear", "Value"],
+  VkClearColorValue                      : ["clear", "Color"],
+  VkClearDepthStencilValue               : ["clear", "DepthStencil"],
+  VkBufferMemoryBarrier                  : ["buffer", "Barrier"],
+  VkBufferMemoryBarrier2                 : ["buffer", "Barrier2"],
+  VkImageMemoryBarrier                   : ["image", "Barrier"],
+  VkImageMemoryBarrier2                  : ["image", "Barrier2"],
+  VkSemaphore                            : ["sync", "Semaphore"],
+  VkFence                                : ["sync", "Fence"],
+  VkEvent                                : ["sync", "Event"],
+  VkQueue                                : ["device", "Queue"],
+  VkDevice                               : ["device", "Logical"],
+  VkPhysicalDevice                       : ["device", "Physical"],
+  VkDeviceMemory                         : ["memory", "Memory"],
+  VkCommandBuffer                        : ["command", "Buffer"],
+  VkResult                               : ["Result"],
+  VkAllocationCallbacks                  : ["Allocator"],
+  VkApplicationInfo                      : ["Application"],
+  VkLayerProperties                      : ["validation", "Properties"],
+  VkExtensionProperties                  : ["extensions", "Properties"],
 }
 //__________________
 export type names_FlagPair = { path :string[], flag :string, flags :string, prefix ?:string }
@@ -285,6 +385,11 @@ export const names_Flags :Record<string, names_FlagPair>= {
   VkImageUsageFlags                   : { path: ["image"], flag: "UsageFlag", flags: "Usage" },
   VkAccessFlags                       : { path: ["memory"], flag: "AccessFlag", flags: "Access" },
   VkPipelineStageFlags                : { path: ["pipeline"], flag: "StageFlag", flags: "Stage" },
+  VkShaderStageFlags                  : { path: ["shader"], flag: "StageFlag", flags: "Stage" },
+  VkCullModeFlags                     : { path: ["pipeline", "state"], flag: "CullFlag", flags: "Cull" },
+  VkColorComponentFlags               : { path: ["pipeline", "state"], flag: "BlendColorFlag", flags: "BlendColor" },
+  VkResolveModeFlags                  : { path: ["attachment"], flag: "ResolveFlag", flags: "Resolve" },
+  VkQueryResultFlags                  : { path: ["query"], flag: "ResultFlag", flags: "Result", prefix: "b" },
   VkDependencyFlags                   : { path: ["sync"], flag: "DependencyFlag", flags: "Dependency" },
   VkMemoryAllocateFlags               : { path: ["memory"], flag: "AllocateFlag", flags: "Allocate" },
   VkCompositeAlphaFlagsKHR            : { path: ["surface"], flag: "AlphaFlag", flags: "Alpha" },
@@ -298,6 +403,7 @@ export const names_Enums :Record<string, names_EnumNames>= {
   VkImageType     : { prefix: "dim" },
   VkImageViewType       : { prefix: "dim", values: { "1d_array": "array1d", "2d_array": "array2d" } },
   VkImageCreateFlagBits : { values: { "2d_array_compatible": "array2d_compatible", "2d_view_compatible": "view2d_compatible" } },
+  VkShaderFloatControlsIndependence : { values: { "32_bit_only": "only32bit" } },
 }
 //__________________
 export const names_Function  = { prefix: "PFN_vk", suffix: "Function", namespace: "Fn" }
@@ -342,10 +448,30 @@ export const names_Paths :Record<string, { object :string[], verb :string[] }>= 
   vkAcquireNextImageKHR                         : { object: ["swapchain"], verb: ["next"] },
   vkQueueWaitIdle                               : { object: ["device", "queue"], verb: ["wait"] },
   vkDeviceWaitIdle                              : { object: ["device", "logical"], verb: ["wait"] },
+  vkCreateComputePipelines                      : { object: ["pipeline"], verb: ["create_compute"] },
+  vkCreateGraphicsPipelines                     : { object: ["pipeline"], verb: ["create_graphics"] },
+  vkGetShaderModuleIdentifierEXT                : { object: ["shader"], verb: ["identifier"] },
+  vkGetShaderModuleCreateInfoIdentifierEXT      : { object: ["shader"], verb: ["identifier_fromArgs"] },
   vkCmdCopyBufferToImage                        : { object: ["command", "buffer"], verb: ["copy_toImage"] },
   vkCmdCopyBufferToImage2                       : { object: ["command", "buffer"], verb: ["copy_toImage2"] },
   vkCmdClearColorImage                          : { object: ["command", "clear"], verb: ["color"] },
   vkCmdClearDepthStencilImage                   : { object: ["command", "clear"], verb: ["depthStencil"] },
+  vkGetBufferDeviceAddress                      : { object: ["buffer"], verb: ["address"] },
+  vkGetQueryPoolResults                         : { object: ["query", "pool"], verb: ["results"] },
+  vkCreateSampler                               : { object: ["image", "sampler"], verb: ["create"] },
+  vkDestroySampler                              : { object: ["image", "sampler"], verb: ["destroy"] },
+  vkCmdBindVertexBuffers                        : { object: ["command", "buffer", "vertex"], verb: ["enable"] },
+  vkCmdBindVertexBuffers2                       : { object: ["command", "buffer", "vertex"], verb: ["enable2"] },
+  vkCmdBindVertexBuffers3KHR                    : { object: ["command", "buffer", "vertex"], verb: ["enable3"] },
+  vkCmdBindIndexBuffer                          : { object: ["command", "buffer", "index"], verb: ["enable"] },
+  vkCmdBindIndexBuffer2                         : { object: ["command", "buffer", "index"], verb: ["enable2"] },
+  vkCmdBindIndexBuffer3KHR                      : { object: ["command", "buffer", "index"], verb: ["enable3"] },
+  vkCmdDraw                                     : { object: ["command", "draw"], verb: ["standard"] },
+  vkCmdDrawIndirect                             : { object: ["command", "draw"], verb: ["indirect"] },
+  vkCmdDrawIndirectCount                        : { object: ["command", "draw"], verb: ["indirect_count"] },
+  vkCmdDrawIndexed                              : { object: ["command", "draw"], verb: ["indexed"] },
+  vkCmdDrawIndexedIndirect                      : { object: ["command", "draw"], verb: ["indexed_indirect"] },
+  vkCmdDrawIndexedIndirectCount                 : { object: ["command", "draw"], verb: ["indexed_indirect_count"] },
   vkCmdSetDepthBounds                           : { object: ["command", "depthBounds"], verb: ["set"] },
   vkCmdSetDepthBoundsTestEnable                 : { object: ["command", "depthBounds"], verb: ["enable"] },
   vkCmdSetDepthBoundsTestEnableEXT              : { object: ["command", "depthBounds"], verb: ["enable"] },
@@ -399,11 +525,15 @@ export function names_constant_submodule (words :string[], submodule :string) :n
   const name   = rest.slice(path.length).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join("")
   return { module: parent + modules_Separator + submodule, path, name }
 }
-export const names_Constants :Record<string, string>= {}
+export const names_Constants :Record<string, string | names_Constant>= {
+  VK_WHOLE_SIZE : { module: "buffer", name: "Whole" },
+}
 export function names_constant (
     name : string,
     tags : string[],
   ) :names_Constant {
+  const listed = names_Constants[name]
+  if (listed !== undefined && typeof listed !== "string") return listed
   let rest = name.startsWith(names_Enum_Prefix) ? name.slice(names_Enum_Prefix.length) : name
   const vendor = names_vendor(rest, tags)
   if (vendor !== null) rest = rest.slice(0, rest.length - vendor.length - 1)
@@ -414,7 +544,7 @@ export function names_constant (
   const module = owner === undefined ? modules_Base : modules_Owners[owner] ?? owner as modules_Key
   const kept   = words.filter((word) => word !== owner || !module.startsWith(word))
   const result = [...kept.filter((word) => !names_Trailing.includes(word)), ...kept.filter((word) => names_Trailing.includes(word))]
-  return { module, name: names_Constants[name] ?? result.join("_") }
+  return { module, name: listed ?? result.join("_") }
 }
 //__________________
 export const names_Defines_Modules = ["version"]
@@ -519,6 +649,9 @@ export function names_type (
   if (table !== undefined) return [names_Subject, ...table]
   const pair   = names_Flags[handle] ?? names_Flags[handle.slice(0, handle.length - tag.length)]
   if (pair !== undefined) return [names_Subject, ...pair.path, pair.flags]
+  const set    = handle.replace(names_Bits.type, names_Bits.set)
+  const bitset = handle.includes(names_Bits.type) ? names_Flags[set] ?? names_Flags[set.slice(0, set.length - tag.length)] : undefined
+  if (bitset !== undefined) return [names_Subject, ...bitset.path, bitset.flag]
   const path   = names_path(handle, tags, false).object
   const bits   = names_words(names_Bits.type)
   const object = bits.every((word, index) => path[path.length - bits.length + index] === word) ? path.slice(0, 1 - bits.length) : path
@@ -628,8 +761,9 @@ export function names_handles (
     const parent = type.length > 2 ? names_Type + names_pascal(type[1] ?? "") + (type[type.length - 1] ?? "") : null
     result.set(handle, type)
     for (const [suffix, member] of Object.entries(names_Members)) {
-      result.set(base + suffix + vendor, [...type, member])
-      if (parent !== null && parent !== base && names_Parents.includes(suffix)) result.set(parent + suffix + vendor, [...type, member])
+      if (names_Types[base + suffix + vendor] === undefined) result.set(base + suffix + vendor, [...type, member])
+      if (parent === null || parent === base || !names_Parents.includes(suffix) || names_Types[parent + suffix + vendor] !== undefined) continue
+      result.set(parent + suffix + vendor, [...type, member])
     }
   }
   return result
@@ -642,7 +776,7 @@ export function names_owner (
   ) :string[] {
   const path = names.get(struct) ?? (struct in names_Types ? names_type(struct, tags) : undefined)
   if (path === undefined) return names_type(struct, tags).slice(0, -1)
-  const owner = names_member_is(path[path.length - 1] ?? "") ? path.slice(0, -1) : path
+  const owner = names_member_is(path[path.length - 1] ?? "", struct) ? path.slice(0, -1) : path
   return [...owner.slice(0, -1), (owner[owner.length - 1] ?? "").toLowerCase()]
 }
 //__________________
@@ -680,7 +814,7 @@ export function names_owners (
 }
 //__________________
 export const names_Commands = "vulkan/commands.atf"
-export function names_commands (
+export function names_functions (
     spec    : astTF,
     handles : string[],
     tags    : string[],

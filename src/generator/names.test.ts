@@ -9,12 +9,12 @@ import {
   atf_create, atf_add_module, atf_add_identifier, atf_add_type, atf_add_expression_type,
   atf_add_binding, atf_add_statement, atf_statement_chain, atf_module, atf_expression, atf_type, atf_source,
   atf_add_expression_identifier, atf_add_procedure, atf_add_expression_type_primitive, atf_binding, atf_add_expression,
-  atf_expression_identifier_name,
+  atf_expression_identifier_name, atf_add_pragma,
 } from "@heysokam/astTF/helpers"
 // @deps generator
 import {
-  names_path, names_type, names_parent, names_member, names_member_info, names_member_is, names_handle_member, names_handle_prefixes, names_words, names_collisions, names_Tagged, names_Platforms, names_platform_types, names_rename_type, names_kinds, names_handles, names_commands, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
-  names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_define, names_Arguments, names_enum_values, names_structures, names_Paths, names_platforms, names_Presentation, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values, names_Phrases, names_Types, names_Namespaces,
+  names_path, names_type, names_parent, names_member, names_member_info, names_member_is, names_handle_member, names_handle_prefixes, names_words, names_collisions, names_Tagged, names_Platforms, names_platform_types, names_rename_type, names_kinds, names_handles, names_functions, names_Commands, names_rename, names_pointer, names_remap, names_function, names_prefix_remove, names_binding_rename, names_owners, names_values,
+  names_enum_value, names_enum_prefix, names_enum_suffixed, names_constant, names_define, names_Arguments, names_enum_values, names_structures, names_Paths, names_platforms, names_Presentation, names_Functions, names_Constants, names_Members, names_Fields, names_Qualifiers, names_Values, names_Phrases, names_Types, names_Namespaces, names_Extending, names_extending,
 } from "./names"
 import { tests_rendered } from "./tests"
 import { modules_Owners } from "./modules"
@@ -96,9 +96,54 @@ describe("mvulkan.generator.names | rename", () => {
     expect(names_handle_member("VkMemoryCreateFlags", ["VkDeviceMemory"], Tags)).toBeNull()
   })
 
+  it("must rename a struct listed in the owned table as the member of its handle", () => {
+    expect(names_handle_member("VkComputePipelineCreateInfo", ["VkPipeline"], Tags)).toEqual([...names_type("VkPipeline", Tags), "create_compute_args"])
+    expect(names_handle_member("VkGraphicsPipelineCreateInfo", ["VkPipeline"], Tags)).toEqual([...names_type("VkPipeline", Tags), "create_graphics_args"])
+    expect(names_handle_member("VkPushConstantRange", ["VkPipelineLayout"], Tags)).toEqual([...names_type("VkPipelineLayout", Tags), "Constants"])
+  })
+
+  it("must not rename a struct listed in the types table as a handle member", () => {
+    expect(names_handle_member("VkPipelineShaderStageCreateInfo", ["VkPipeline"], Tags)).toBeNull()
+  })
+
   it("must rename an Info member with the Infos table before the Info rule", () => {
     expect(names_member_info("AllocateFlagsInfo")).toBe("AllocateFlags")
     expect(names_member_is("AllocateFlags")).toBe(true)
+  })
+
+  it("must rename the Info member of an extending struct as a type", () => {
+    expect(names_member_info("FormatListCreateInfo", true)).toBe("FormatListCreate")
+    expect(names_member_info("TimelineInfo2", true)).toBe("Timeline2")
+    expect(names_member("FormatListCreateInfo", true)).toBe("FormatListCreate")
+  })
+
+  it("must rename an extending struct as a type member of its handle", () => {
+    names_Extending.add("VkImageFormatListCreateInfo")
+    expect(names_handle_member("VkImageFormatListCreateInfo", ["VkImage"], Tags)).toEqual([...names_type("VkImage", Tags), "FormatListCreate"])
+    expect(names_member_is("FormatListCreate", "VkImageFormatListCreateInfo")).toBe(true)
+    expect(names_member_is("FormatListCreate", "VkImageCreateInfo")).toBe(false)
+    names_Extending.delete("VkImageFormatListCreateInfo")
+  })
+
+  it("must list the structs that extend another struct", () => {
+    const ast     = atf_create()
+    const module  = atf_add_module(ast, { path: "vulkan/structs.atf", source: "" })
+    const extends_pragma = atf_add_pragma(ast, { key: atf_add_expression_identifier(ast, module, "extends"), value: atf_add_expression_identifier(ast, module, "VkImageCreateInfo") })
+    const extending = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkImageFormatListCreateInfo"), keyword: atf_add_identifier(ast, module, "struct"), pragmas: extends_pragma } }) } })
+    const plain     = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkImageCreateInfo"), keyword: atf_add_identifier(ast, module, "struct") } }) } })
+    atf_module(ast, module).body = atf_statement_chain(ast, [extending, plain])
+    expect([...names_extending(ast)]).toEqual(["VkImageFormatListCreateInfo"])
+  })
+
+  it("must list the aliases of the structs that extend another struct", () => {
+    const ast     = atf_create()
+    const module  = atf_add_module(ast, { path: "vulkan/structs.atf", source: "" })
+    const extends_pragma = atf_add_pragma(ast, { key: atf_add_expression_identifier(ast, module, "extends"), value: atf_add_expression_identifier(ast, module, "VkImageCreateInfo") })
+    const extending = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkImageFormatListCreateInfo"), keyword: atf_add_identifier(ast, module, "struct"), pragmas: extends_pragma } }) } })
+    const aliased   = atf_add_statement(ast, { type: { id: atf_add_type(ast, { alias: { name: atf_add_identifier(ast, module, "VkImageFormatListCreateInfoKHR"), target: atf_add_expression_identifier(ast, module, "VkImageFormatListCreateInfo") } }) } })
+    const typed     = atf_add_statement(ast, { type: { id: atf_add_type(ast, { alias: { name: atf_add_identifier(ast, module, "VkImageFormatListCreateInfoEXT"), target: atf_add_expression_type(ast, atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "VkImageFormatListCreateInfo") } })) } }) } })
+    atf_module(ast, module).body = atf_statement_chain(ast, [aliased, typed, extending])
+    expect([...names_extending(ast)].sort()).toEqual(["VkImageFormatListCreateInfo", "VkImageFormatListCreateInfoEXT", "VkImageFormatListCreateInfoKHR"])
   })
 
   it("renames memory allocate flags to memory.Allocate", () => {
@@ -130,6 +175,10 @@ describe("mvulkan.generator.names | rename", () => {
 
   it("must find the Info members of the handles in the handles names", () => {
     expect(names_handles(["VkCommandBuffer"], Tags).get("VkCommandBufferBeginInfo")).toEqual(["vk", "command", "Buffer", "begin_args"])
+  })
+
+  it("must not give a handle member to a struct listed in the types table", () => {
+    expect(names_handles(["VkPipeline"], Tags).get("VkPipelineShaderStageCreateInfo")).toBeUndefined()
   })
 
   it("must know the args and the table members as members", () => {
@@ -494,6 +543,11 @@ describe("mvulkan.generator.names | enum values", () => {
     const names = names_enum_values(["VK_IMAGE_VIEW_TYPE_1D", "VK_IMAGE_VIEW_TYPE_1D_ARRAY", "VK_IMAGE_VIEW_TYPE_CUBE"], "VkImageViewType", Tags)
     expect([...names.values()]).toEqual(["dim1d", "array1d", "cube"])
   })
+
+  it("must remap the 32 bit only float controls independence value to only32bit", () => {
+    const names = names_enum_values(["VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_32_BIT_ONLY", "VK_SHADER_FLOAT_CONTROLS_INDEPENDENCE_ALL"], "VkShaderFloatControlsIndependence", Tags)
+    expect([...names.values()]).toEqual(["only32bit", "all"])
+  })
 })
 
 
@@ -595,6 +649,10 @@ describe("mvulkan.generator.names | constant", () => {
     expect(names_constant("VK_QUEUE_FAMILY_IGNORED", Tags)).toEqual({ module: "device/queue", path: ["family"], name: "Ignored" })
   })
 
+  it("must send a constant listed in the constants table to its listed module and name", () => {
+    expect(names_constant("VK_WHOLE_SIZE", Tags)).toEqual({ module: "buffer", name: "Whole" })
+  })
+
   it("must send other constants to base without the vendor tag", () => {
     expect(names_constant("VK_WOBBLE_SIZE_EXT", Tags)).toEqual({ module: "base", name: "wobble_size" })
   })
@@ -678,7 +736,7 @@ describe("mvulkan.generator.names | owners", () => {
 })
 
 
-describe("mvulkan.generator.names | commands", () => {
+describe("mvulkan.generator.names | functions", () => {
   function spec_create (pointers :string[]) :astTF {
     const ast    = atf_create()
     const module = atf_add_module(ast, { path: names_Commands, source: "" })
@@ -690,14 +748,14 @@ describe("mvulkan.generator.names | commands", () => {
     return ast
   }
 
-  it("must give a command's function pointer to its handle", () => {
-    const owners = names_commands(spec_create(["PFN_vkCreateApplicationSpinEXT", "PFN_vkQueueBeginApplicationSpinLabelEXT"]), ["VkApplicationSpinEXT"], Tags)
+  it("must give a function's function pointer to its handle", () => {
+    const owners = names_functions(spec_create(["PFN_vkCreateApplicationSpinEXT", "PFN_vkQueueBeginApplicationSpinLabelEXT"]), ["VkApplicationSpinEXT"], Tags)
     expect(owners.get("PFN_vkCreateApplicationSpinEXT")).toEqual(["vk", "application", "spin"])
     expect(owners.get("PFN_vkQueueBeginApplicationSpinLabelEXT")).toEqual(["vk", "application", "spin"])
   })
 
-  it("must not give an owner to a command without a handle", () => {
-    const owners = names_commands(spec_create(["PFN_vkCreateWidget", "PFN_vkCreateWobble"]), ["VkGizmoSpinEXT", "VkWobble"], Tags)
+  it("must not give an owner to a function without a handle", () => {
+    const owners = names_functions(spec_create(["PFN_vkCreateWidget", "PFN_vkCreateWobble"]), ["VkGizmoSpinEXT", "VkWobble"], Tags)
     expect(owners.has("PFN_vkCreateWidget")).toBe(false)
     expect(owners.has("PFN_vkCreateWobble")).toBe(false)
   })
@@ -772,6 +830,11 @@ describe("mvulkan.generator.names | binding", () => {
     expect(names_binding_rename("maxImageCount")).toBe("image_count_max")
   })
 
+  it("must put mag after its object, the same as its min pair", () => {
+    expect(names_binding_rename("magFilter")).toBe("filter_mag")
+    expect(names_binding_rename("minFilter")).toBe("filter_min")
+  })
+
   it("must detect a function pointer field from its type", () => {
     const ast     = atf_create()
     const module  = atf_add_module(ast, { path: "gizmo.atf", source: "" })
@@ -820,11 +883,11 @@ describe("mvulkan.generator.names | remap", () => {
 // @section Names: Path
 //____________________________
 describe("mvulkan.generator.names | path", () => {
-  it("orders a command as subject, object, verb", () => {
+  it("orders a function as subject, object, verb", () => {
     expect(names_path("vkCreateInstance", Tags)).toEqual({ subject: ["vk"], object: ["instance"], verb: ["create"], vendor: null })
   })
 
-  it("uses the paths table path of a command", () => {
+  it("uses the paths table path of a function", () => {
     names_Paths.vkSpinGizmo = { object: ["gizmo", "turn"], verb: ["spin"] }
     const path = names_path("vkSpinGizmo", Tags)
     delete names_Paths.vkSpinGizmo
@@ -861,7 +924,7 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_platforms(spec)).toEqual(["xlib", "wayland"])
   })
 
-  it("places the physical device enumerate commands on the physical device", () => {
+  it("places the physical device enumerate functions on the physical device", () => {
     expect(names_path("vkEnumeratePhysicalDevices", Tags).object).toEqual(["device", "physical"])
     expect(names_path("vkEnumerateDeviceExtensionProperties", Tags).object).toEqual(["device", "physical", "properties", "extension"])
   })
@@ -932,7 +995,7 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_type("VkCompositeAlphaFlagsKHR", Tags)).toEqual(["vk", "surface", "Alpha"])
   })
 
-  it("names the surface support command surface.supported on the physical device", () => {
+  it("names the surface support function surface.supported on the physical device", () => {
     const path = names_path("vkGetPhysicalDeviceSurfaceSupportKHR", Tags)
     expect(path.object).toEqual(["device", "physical", "surface"])
     expect(path.verb).toEqual(["supported"])
@@ -947,16 +1010,16 @@ describe("mvulkan.generator.names | path", () => {
       vkGetPhysicalDeviceSurfaceFormats2KHR      : "formats2",
       vkGetPhysicalDeviceSurfacePresentModesKHR  : "modes",
     }
-    for (const [command, verb] of Object.entries(expected)) {
-      const path = names_path(command, Tags)
+    for (const [target, verb] of Object.entries(expected)) {
+      const path = names_path(target, Tags)
       expect(path.object).toEqual(["device", "physical", "surface"])
       expect(path.verb).toEqual([verb])
     }
   })
 
   it("names the display plane queries display.planes on the physical device", () => {
-    for (const [command, verb] of [["vkGetPhysicalDeviceDisplayPlanePropertiesKHR", "planes"], ["vkGetPhysicalDeviceDisplayPlaneProperties2KHR", "planes2"]]) {
-      const path = names_path(command ?? "", Tags)
+    for (const [target, verb] of [["vkGetPhysicalDeviceDisplayPlanePropertiesKHR", "planes"], ["vkGetPhysicalDeviceDisplayPlaneProperties2KHR", "planes2"]]) {
+      const path = names_path(target ?? "", Tags)
       expect(path.object).toEqual(["device", "physical", "display"])
       expect(path.verb).toEqual([verb])
     }
@@ -984,13 +1047,21 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_type("VkOffset3D", Tags)).toEqual(["vk", "ISize3"])
   })
 
+  it("renames the render pass to rendering.Pass", () => {
+    expect(names_type("VkRenderPass", Tags)).toEqual(["vk", "rendering", "Pass"])
+  })
+
+  it("renames the 2D rect to Area", () => {
+    expect(names_type("VkRect2D", Tags)).toEqual(["vk", "Area"])
+  })
+
   it("puts the synchronization handles in the sync module", () => {
     expect(names_type("VkSemaphore", Tags)).toEqual(["vk", "sync", "Semaphore"])
     expect(names_type("VkFence", Tags)).toEqual(["vk", "sync", "Fence"])
     expect(names_type("VkEvent", Tags)).toEqual(["vk", "sync", "Event"])
   })
 
-  it("puts the synchronization commands on their sync handle", () => {
+  it("puts the synchronization functions on their sync handle", () => {
     expect(names_path("vkCreateSemaphore", Tags).object).toEqual(["sync", "semaphore"])
     expect(names_path("vkWaitSemaphores", Tags).object).toEqual(["sync", "semaphore"])
     expect(names_path("vkCreateFence", Tags).object).toEqual(["sync", "fence"])
@@ -1006,7 +1077,7 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_type("VkCommandBufferUsageFlagBits", Tags)).toEqual(["vk", "command", "buffer", "UsageFlag"])
   })
 
-  it("puts the queue commands inside the device module, on the queue handle", () => {
+  it("puts the queue functions inside the device module, on the queue handle", () => {
     expect(names_path("vkQueueSubmit", Tags)).toMatchObject({ object: ["device", "queue"], verb: ["submit"] })
     expect(names_path("vkQueuePresentKHR", Tags)).toMatchObject({ object: ["device", "queue"], verb: ["present"] })
     expect(names_path("vkGetPhysicalDeviceQueueFamilyProperties", Tags).object).toEqual(["device", "physical", "queue", "family", "properties"])
@@ -1016,7 +1087,7 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_path("vkQueueBindSparse", Tags)).toMatchObject({ object: ["device", "queue"], verb: ["enable", "sparse"] })
   })
 
-  it("names the wait idle commands wait", () => {
+  it("names the wait idle functions wait", () => {
     expect(names_path("vkQueueWaitIdle", Tags)).toMatchObject({ object: ["device", "queue"], verb: ["wait"] })
     expect(names_path("vkDeviceWaitIdle", Tags)).toMatchObject({ object: ["device", "logical"], verb: ["wait"] })
   })
@@ -1030,27 +1101,33 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_path("vkCmdPipelineBarrier", Tags).object).toEqual(["command", "pipeline", "barrier"])
   })
 
-  it("names the buffer to image copy commands copy_toImage", () => {
+  it("reads the shader module words as shader", () => {
+    expect(names_path("vkCreateShaderModule", Tags)).toMatchObject({ object: ["shader"], verb: ["create"] })
+    expect(names_path("vkGetShaderModuleIdentifierEXT", Tags)).toMatchObject({ object: ["shader"], verb: ["identifier"] })
+    expect(names_path("vkGetShaderModuleCreateInfoIdentifierEXT", Tags)).toMatchObject({ object: ["shader"], verb: ["identifier_fromArgs"] })
+  })
+
+  it("names the buffer to image copy functions copy_toImage", () => {
     expect(names_path("vkCmdCopyBufferToImage", Tags)).toMatchObject({ object: ["command", "buffer"], verb: ["copy_toImage"] })
     expect(names_path("vkCmdCopyBufferToImage2", Tags)).toMatchObject({ object: ["command", "buffer"], verb: ["copy_toImage2"] })
   })
 
-  it("names the image clear commands clear.color and clear.depthStencil", () => {
+  it("names the image clear functions clear.color and clear.depthStencil", () => {
     expect(names_path("vkCmdClearColorImage", Tags)).toMatchObject({ object: ["command", "clear"], verb: ["color"] })
     expect(names_path("vkCmdClearDepthStencilImage", Tags)).toMatchObject({ object: ["command", "clear"], verb: ["depthStencil"] })
   })
 
-  it("names the next image acquire command swapchain.next", () => {
+  it("names the next image acquire function swapchain.next", () => {
     expect(names_path("vkAcquireNextImageKHR", Tags)).toMatchObject({ object: ["swapchain"], verb: ["next"] })
   })
 
-  it("names the depth bounds commands depthBounds", () => {
+  it("names the depth bounds functions depthBounds", () => {
     expect(names_path("vkCmdSetDepthBounds", Tags)).toMatchObject({ object: ["command", "depthBounds"], verb: ["set"] })
     expect(names_path("vkCmdSetDepthBoundsTestEnable", Tags)).toMatchObject({ object: ["command", "depthBounds"], verb: ["enable"] })
     expect(names_path("vkCmdSetDepthBoundsTestEnableEXT", Tags)).toMatchObject({ object: ["command", "depthBounds"], verb: ["enable"] })
   })
 
-  it("names the shading rate commands shadingRate", () => {
+  it("names the shading rate functions shadingRate", () => {
     expect(names_path("vkCmdSetFragmentShadingRateKHR", Tags)).toMatchObject({ object: ["command", "shadingRate", "fragment"], verb: ["set"] })
     expect(names_path("vkCmdSetFragmentShadingRateEnumNV", Tags)).toMatchObject({ object: ["command", "shadingRate", "fragment"], verb: ["set_enum"] })
     expect(names_path("vkCmdBindShadingRateImageNV", Tags)).toMatchObject({ object: ["command", "shadingRate"], verb: ["enable"] })
@@ -1058,17 +1135,17 @@ describe("mvulkan.generator.names | path", () => {
     expect(names_path("vkCmdSetViewportShadingRatePaletteNV", Tags)).toMatchObject({ object: ["command", "shadingRate", "viewport", "palette"], verb: ["set"] })
   })
 
-  it("names the dispatch parameters command dispatchParameters.set", () => {
+  it("names the dispatch parameters function dispatchParameters.set", () => {
     expect(names_path("vkCmdSetDispatchParametersARM", Tags)).toMatchObject({ object: ["command", "dispatchParameters"], verb: ["set"] })
   })
 
-  it("names the test enable commands enable", () => {
+  it("names the test enable functions enable", () => {
     expect(names_path("vkCmdSetDepthTestEnable", Tags)).toMatchObject({ object: ["command", "depth"], verb: ["enable"] })
     expect(names_path("vkCmdSetStencilTestEnable", Tags)).toMatchObject({ object: ["command", "stencil"], verb: ["enable"] })
     expect(names_path("vkCmdSetRepresentativeFragmentTestEnableNV", Tags)).toMatchObject({ object: ["command", "representativeFragment"], verb: ["enable"] })
   })
 
-  it("puts the plural command buffer commands on the command buffer handle", () => {
+  it("puts the plural command buffer functions on the command buffer handle", () => {
     expect(names_path("vkAllocateCommandBuffers", Tags)).toMatchObject({ object: ["command", "buffer"], verb: ["allocate"] })
     expect(names_path("vkFreeCommandBuffers", Tags)).toMatchObject({ object: ["command", "buffer"], verb: ["free"] })
   })
@@ -1117,6 +1194,252 @@ describe("mvulkan.generator.names | path", () => {
 
   it("renames dependency flags to sync.Dependency", () => {
     expect(names_type("VkDependencyFlags", Tags)).toEqual(["vk", "sync", "Dependency"])
+  })
+
+  it("renames the pipeline shader stage create info to shader.stage_args", () => {
+    expect(names_type("VkPipelineShaderStageCreateInfo", Tags)).toEqual(["vk", "shader", "stage_args"])
+  })
+  it("renames the border color to image.sampler.BorderColor", () => {
+    expect(names_type("VkBorderColor", Tags)).toEqual(["vk", "image", "sampler", "BorderColor"])
+  })
+
+  it("names the sampler create and destroy functions on the image sampler", () => {
+    expect(names_path("vkCreateSampler", Tags)).toMatchObject({ object: ["image", "sampler"], verb: ["create"] })
+    expect(names_path("vkDestroySampler", Tags)).toMatchObject({ object: ["image", "sampler"], verb: ["destroy"] })
+  })
+
+  it("renames the sampler mipmap and address modes into image.sampler", () => {
+    expect(names_type("VkSamplerMipmapMode", Tags)).toEqual(["vk", "image", "sampler", "MipmapMode"])
+    expect(names_type("VkSamplerAddressMode", Tags)).toEqual(["vk", "image", "sampler", "AddressMode"])
+  })
+
+  it("must keep the sampler word of a member name", () => {
+    expect(names_binding_rename("samplerAnisotropy")).toBe("sampler_anisotropy")
+    expect(names_binding_rename("maxSamplerAnisotropy")).toBe("sampler_anisotropy_max")
+  })
+
+  it("renames the sampler to image.Sampler", () => {
+    expect(names_type("VkSampler", Tags)).toEqual(["vk", "image", "Sampler"])
+  })
+
+  it("renames the filter to image.Filter", () => {
+    expect(names_type("VkFilter", Tags)).toEqual(["vk", "image", "Filter"])
+  })
+
+  it("renames the dynamic state to pipeline.state.Dynamic", () => {
+    expect(names_type("VkDynamicState", Tags)).toEqual(["vk", "pipeline", "state", "Dynamic"])
+  })
+
+  it("renames the pipeline dynamic state create info to pipeline.state.dynamic_args", () => {
+    expect(names_type("VkPipelineDynamicStateCreateInfo", Tags)).toEqual(["vk", "pipeline", "state", "dynamic_args"])
+  })
+
+  it("renames the pipeline vertex input state create info to pipeline.state.vertexInput_args", () => {
+    expect(names_type("VkPipelineVertexInputStateCreateInfo", Tags)).toEqual(["vk", "pipeline", "state", "vertexInput_args"])
+  })
+
+  it("renames the pipeline input assembly state create info to pipeline.state.inputAssembly_args", () => {
+    expect(names_type("VkPipelineInputAssemblyStateCreateInfo", Tags)).toEqual(["vk", "pipeline", "state", "inputAssembly_args"])
+  })
+
+  it("renames the pipeline viewport state create info to pipeline.state.viewport_args", () => {
+    expect(names_type("VkPipelineViewportStateCreateInfo", Tags)).toEqual(["vk", "pipeline", "state", "viewport_args"])
+  })
+
+  it("renames the pipeline rasterization state create info to pipeline.state.rasterization_args", () => {
+    expect(names_type("VkPipelineRasterizationStateCreateInfo", Tags)).toEqual(["vk", "pipeline", "state", "rasterization_args"])
+  })
+
+  it("renames the pipeline multisample state create info to pipeline.state.multisample_args", () => {
+    expect(names_type("VkPipelineMultisampleStateCreateInfo", Tags)).toEqual(["vk", "pipeline", "state", "multisample_args"])
+  })
+
+  it("renames the pipeline color blend state create info to pipeline.state.colorBlend_args", () => {
+    expect(names_type("VkPipelineColorBlendStateCreateInfo", Tags)).toEqual(["vk", "pipeline", "state", "colorBlend_args"])
+  })
+
+  it("renames the pipeline color blend attachment state to pipeline.state.ColorBlend", () => {
+    expect(names_type("VkPipelineColorBlendAttachmentState", Tags)).toEqual(["vk", "pipeline", "state", "ColorBlend"])
+  })
+
+  it("renames the pipeline rendering create info to pipeline.Rendering", () => {
+    expect(names_type("VkPipelineRenderingCreateInfo", Tags)).toEqual(["vk", "pipeline", "Rendering"])
+  })
+
+  it("renames the rendering info to rendering.Rendering", () => {
+    expect(names_type("VkRenderingInfo", Tags)).toEqual(["vk", "rendering", "Rendering"])
+  })
+
+  it("renames the rendering attachment info to rendering.Attachment", () => {
+    expect(names_type("VkRenderingAttachmentInfo", Tags)).toEqual(["vk", "rendering", "Attachment"])
+  })
+
+  it("renames the viewport to pipeline.state.Viewport", () => {
+    expect(names_type("VkViewport", Tags)).toEqual(["vk", "pipeline", "state", "Viewport"])
+  })
+
+  it("renames the primitive topology to pipeline.state.Topology", () => {
+    expect(names_type("VkPrimitiveTopology", Tags)).toEqual(["vk", "pipeline", "state", "Topology"])
+  })
+
+  it("renames the polygon mode to pipeline.state.Polygon", () => {
+    expect(names_type("VkPolygonMode", Tags)).toEqual(["vk", "pipeline", "state", "Polygon"])
+  })
+
+  it("renames the front face to pipeline.state.FrontFace", () => {
+    expect(names_type("VkFrontFace", Tags)).toEqual(["vk", "pipeline", "state", "FrontFace"])
+  })
+
+  it("renames the blend types into pipeline.state with the Blend prefix", () => {
+    expect(names_type("VkBlendFactor", Tags)).toEqual(["vk", "pipeline", "state", "BlendFactor"])
+    expect(names_type("VkBlendOp", Tags)).toEqual(["vk", "pipeline", "state", "BlendOp"])
+    expect(names_type("VkColorBlendEquationEXT", Tags)).toEqual(["vk", "pipeline", "state", "BlendEquation"])
+    expect(names_type("VkColorBlendAdvancedEXT", Tags)).toEqual(["vk", "pipeline", "state", "BlendAdvanced"])
+    expect(names_type("VkBlendOverlapEXT", Tags)).toEqual(["vk", "pipeline", "state", "BlendOverlap"])
+    expect(names_type("VkColorComponentFlags", Tags)).toEqual(["vk", "pipeline", "state", "BlendColor"])
+    expect(names_type("VkColorComponentFlagBits", Tags)).toEqual(["vk", "pipeline", "state", "BlendColorFlag"])
+    expect(names_type("VkLogicOp", Tags)).toEqual(["vk", "pipeline", "state", "BlendLogic"])
+  })
+
+  it("renames the sample mask to pipeline.state.SampleMask", () => {
+    expect(names_type("VkSampleMask", Tags)).toEqual(["vk", "pipeline", "state", "SampleMask"])
+  })
+
+  it("renames the pipeline depth stencil and tessellation state create infos into pipeline.state", () => {
+    expect(names_type("VkPipelineDepthStencilStateCreateInfo", Tags)).toEqual(["vk", "pipeline", "state", "depthStencil_args"])
+    expect(names_type("VkPipelineTessellationStateCreateInfo", Tags)).toEqual(["vk", "pipeline", "state", "tessellation_args"])
+  })
+
+  it("renames the compare op to pipeline.state.Compare", () => {
+    expect(names_type("VkCompareOp", Tags)).toEqual(["vk", "pipeline", "state", "Compare"])
+  })
+
+  it("renames the stencil op state to pipeline.state.Stencil", () => {
+    expect(names_type("VkStencilOpState", Tags)).toEqual(["vk", "pipeline", "state", "Stencil"])
+  })
+
+  it("renames the stencil op to pipeline.state.StencilOp", () => {
+    expect(names_type("VkStencilOp", Tags)).toEqual(["vk", "pipeline", "state", "StencilOp"])
+  })
+
+  it("renames the vertex input binding description to pipeline.state.VertexBinding", () => {
+    expect(names_type("VkVertexInputBindingDescription", Tags)).toEqual(["vk", "pipeline", "state", "VertexBinding"])
+  })
+
+  it("renames the vertex input attribute description to pipeline.state.VertexAttribute", () => {
+    expect(names_type("VkVertexInputAttributeDescription", Tags)).toEqual(["vk", "pipeline", "state", "VertexAttribute"])
+  })
+
+  it("renames the vertex input rate to pipeline.state.VertexRate", () => {
+    expect(names_type("VkVertexInputRate", Tags)).toEqual(["vk", "pipeline", "state", "VertexRate"])
+  })
+
+  it("renames the debug utils object name and tag infos to validation.debug.ObjectName and ObjectTag", () => {
+    expect(names_type("VkDebugUtilsObjectNameInfoEXT", Tags)).toEqual(["vk", "validation", "debug", "ObjectName"])
+    expect(names_type("VkDebugUtilsObjectTagInfoEXT", Tags)).toEqual(["vk", "validation", "debug", "ObjectTag"])
+  })
+
+  it("renames the query pool to query.Pool", () => {
+    expect(names_type("VkQueryPool", Tags)).toEqual(["vk", "query", "Pool"])
+  })
+
+  it("names the query pool results function results on the query pool", () => {
+    expect(names_path("vkGetQueryPoolResults", Tags)).toMatchObject({ object: ["query", "pool"], verb: ["results"] })
+  })
+
+  it("renames the index type to buffer.Index", () => {
+    expect(names_type("VkIndexType", Tags)).toEqual(["vk", "buffer", "Index"])
+  })
+
+  it("renames the buffer copy region to buffer.copy_args", () => {
+    expect(names_type("VkBufferCopy", Tags)).toEqual(["vk", "buffer", "copy_args"])
+  })
+
+  it("renames the buffer device address info as the address_args member of the buffer", () => {
+    expect(names_handle_member("VkBufferDeviceAddressInfo", ["VkBuffer"], Tags)).toEqual([...names_type("VkBuffer", Tags), "address_args"])
+  })
+
+  it("names the buffer device address function address on the buffer", () => {
+    expect(names_path("vkGetBufferDeviceAddress", Tags)).toMatchObject({ object: ["buffer"], verb: ["address"] })
+  })
+
+  it("names the vertex and index buffer bind functions vertex.enable and index.enable on the command buffer", () => {
+    expect(names_path("vkCmdBindVertexBuffers", Tags)).toMatchObject({ object: ["command", "buffer", "vertex"], verb: ["enable"] })
+    expect(names_path("vkCmdBindVertexBuffers2", Tags)).toMatchObject({ object: ["command", "buffer", "vertex"], verb: ["enable2"] })
+    expect(names_path("vkCmdBindVertexBuffers3KHR", Tags)).toMatchObject({ object: ["command", "buffer", "vertex"], verb: ["enable3"] })
+    expect(names_path("vkCmdBindIndexBuffer", Tags)).toMatchObject({ object: ["command", "buffer", "index"], verb: ["enable"] })
+    expect(names_path("vkCmdBindIndexBuffer2", Tags)).toMatchObject({ object: ["command", "buffer", "index"], verb: ["enable2"] })
+    expect(names_path("vkCmdBindIndexBuffer3KHR", Tags)).toMatchObject({ object: ["command", "buffer", "index"], verb: ["enable3"] })
+  })
+
+  it("names the draw functions in the draw namespace of the command buffer", () => {
+    expect(names_path("vkCmdDraw", Tags)).toMatchObject({ object: ["command", "draw"], verb: ["standard"] })
+    expect(names_path("vkCmdDrawIndirect", Tags)).toMatchObject({ object: ["command", "draw"], verb: ["indirect"] })
+    expect(names_path("vkCmdDrawIndirectCount", Tags)).toMatchObject({ object: ["command", "draw"], verb: ["indirect_count"] })
+    expect(names_path("vkCmdDrawIndexed", Tags)).toMatchObject({ object: ["command", "draw"], verb: ["indexed"] })
+    expect(names_path("vkCmdDrawIndexedIndirect", Tags)).toMatchObject({ object: ["command", "draw"], verb: ["indexed_indirect"] })
+    expect(names_path("vkCmdDrawIndexedIndirectCount", Tags)).toMatchObject({ object: ["command", "draw"], verb: ["indexed_indirect_count"] })
+  })
+
+  it("renames the draw indirect commands to command.Draw and command.DrawIndexed", () => {
+    expect(names_type("VkDrawIndirectCommand", Tags)).toEqual(["vk", "command", "Draw"])
+    expect(names_type("VkDrawIndexedIndirectCommand", Tags)).toEqual(["vk", "command", "DrawIndexed"])
+  })
+
+  it("renames the pipeline bind point to pipeline.Kind", () => {
+    expect(names_type("VkPipelineBindPoint", Tags)).toEqual(["vk", "pipeline", "Kind"])
+  })
+
+  it("names the pipeline create functions create_compute and create_graphics", () => {
+    expect(names_path("vkCreateComputePipelines", Tags)).toMatchObject({ object: ["pipeline"], verb: ["create_compute"] })
+    expect(names_path("vkCreateGraphicsPipelines", Tags)).toMatchObject({ object: ["pipeline"], verb: ["create_graphics"] })
+  })
+
+  it("reads the descriptor sets words as the descriptor set", () => {
+    expect(names_path("vkAllocateDescriptorSets", Tags)).toMatchObject({ object: ["descriptor", "set"], verb: ["allocate"] })
+    expect(names_path("vkUpdateDescriptorSets", Tags)).toMatchObject({ object: ["descriptor", "set"], verb: ["update"] })
+  })
+
+  it("renames the descriptor pool size as the Size member of the pool", () => {
+    expect(names_handle_member("VkDescriptorPoolSize", ["VkDescriptorPool"], Tags)).toEqual([...names_type("VkDescriptorPool", Tags), "Size"])
+  })
+
+  it("renames the descriptor set layout to descriptor.Layout", () => {
+    expect(names_type("VkDescriptorSetLayout", Tags)).toEqual(["vk", "descriptor", "Layout"])
+    expect(names_path("vkCreateDescriptorSetLayout", Tags)).toMatchObject({ object: ["descriptor", "layout"], verb: ["create"] })
+  })
+
+  it("renames the descriptor types into the descriptor module", () => {
+    expect(names_type("VkDescriptorType", Tags)).toEqual(["vk", "descriptor", "Type"])
+    expect(names_type("VkDescriptorSetLayoutBinding", Tags)).toEqual(["vk", "descriptor", "Binding"])
+    expect(names_type("VkDescriptorImageInfo", Tags)).toEqual(["vk", "descriptor", "Image"])
+    expect(names_type("VkDescriptorBufferInfo", Tags)).toEqual(["vk", "descriptor", "Buffer"])
+    expect(names_type("VkWriteDescriptorSet", Tags)).toEqual(["vk", "descriptor", "WriteSet"])
+    expect(names_type("VkCopyDescriptorSet", Tags)).toEqual(["vk", "descriptor", "CopySet"])
+  })
+
+  it("renames the specialization types to shader.Specialization and its Entry", () => {
+    expect(names_type("VkSpecializationInfo", Tags)).toEqual(["vk", "shader", "Specialization"])
+    expect(names_type("VkSpecializationMapEntry", Tags)).toEqual(["vk", "shader", "Specialization", "Entry"])
+  })
+
+  it("renames the shader module to shader.Shader", () => {
+    expect(names_type("VkShaderModule", Tags)).toEqual(["vk", "shader", "Shader"])
+  })
+
+  it("renames resolve mode flags to attachment.Resolve", () => {
+    expect(names_type("VkResolveModeFlags", Tags)).toEqual(["vk", "attachment", "Resolve"])
+    expect(names_type("VkResolveModeFlagBits", Tags)).toEqual(["vk", "attachment", "ResolveFlag"])
+  })
+
+  it("renames cull mode flags to pipeline.state.Cull", () => {
+    expect(names_type("VkCullModeFlags", Tags)).toEqual(["vk", "pipeline", "state", "Cull"])
+    expect(names_type("VkCullModeFlagBits", Tags)).toEqual(["vk", "pipeline", "state", "CullFlag"])
+  })
+
+  it("renames shader stage flags to shader.Stage", () => {
+    expect(names_type("VkShaderStageFlags", Tags)).toEqual(["vk", "shader", "Stage"])
+    expect(names_type("VkShaderStageFlagBits", Tags)).toEqual(["vk", "shader", "StageFlag"])
   })
 
   it("renames pipeline stage flags to pipeline.Stage", () => {

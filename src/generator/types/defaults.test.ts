@@ -10,7 +10,7 @@ import {
   atf_add_binding, atf_add_statement, atf_add_link, atf_statement_chain, atf_module, atf_expression, atf_source,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { defaults_convert } from "./defaults"
+import { defaults_convert, defaults_unions } from "./defaults"
 
 
 //______________________________________
@@ -51,6 +51,37 @@ describe("mvulkan.generator.types.defaults | convert", () => {
     const ast = ast_create("u32", true)
     defaults_convert(ast)
     expect(value(ast)).toBe("0")
+  })
+
+  it("must not give a default value to the fields of a union", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "test.atf", source: "" })
+    const used   = atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "u32"), optional: true } })
+    const field  = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "value"), dataType: atf_add_expression_type(ast, used), field: true }) } })
+    atf_module(ast, module).body = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkData"), keyword: atf_add_identifier(ast, module, "union"), fields: field } }) } })
+    defaults_convert(ast)
+    expect(value(ast)).toBeNull()
+  })
+
+  it("must remove the default value of a union field that the spec gives one", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "test.atf", source: "" })
+    const used   = atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "u32"), optional: true } })
+    const field  = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "value"), dataType: atf_add_expression_type(ast, used), field: true, value: atf_add_expression_identifier(ast, module, "nil") }) } })
+    atf_module(ast, module).body = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkData"), keyword: atf_add_identifier(ast, module, "union"), fields: field } }) } })
+    defaults_convert(ast)
+    expect(value(ast)).toBeNull()
+  })
+
+  it("must list the field bindings of every union", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "test.atf", source: "" })
+    const inner  = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "value"), field: true })
+    const other  = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "other"), field: true })
+    const union  = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkData"), keyword: atf_add_identifier(ast, module, "union"), fields: atf_add_statement(ast, { variable: { id: inner } }) } }) } })
+    const struct = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkInfo"), keyword: atf_add_identifier(ast, module, "struct"), fields: atf_add_statement(ast, { variable: { id: other } }) } }) } })
+    atf_module(ast, module).body = atf_statement_chain(ast, [union, struct])
+    expect([...defaults_unions(ast)]).toEqual([inner])
   })
 
   it("must give 0 to a nullable alias of an integer", () => {

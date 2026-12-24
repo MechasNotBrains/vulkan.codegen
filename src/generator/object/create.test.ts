@@ -12,8 +12,8 @@ import {
   atf_add_pragma, atf_add_expression_literal, atf_add_expression_type, atf_source, atf_add_expression_namespace, atf_statement_next,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { object_create, object_Pragmas, object_member, object_member_unique, object_pointer_name, object_platform, object_category, object_category_command, object_categories, type object_Member, object_handle, object_declare, object_type, object_next_set, object_namespace_merge } from "./create"
-import { names_path } from "../names"
+import { object_create, object_Pragmas, object_member, object_member_unique, object_pointer_name, object_platform, object_category, object_category_function, object_categories, type object_Member, object_handle, object_declare, object_type, object_next_set, object_namespace_merge, object_module_path, object_arguments, object_isMember, object_structs, object_type_name } from "./create"
+import { names_path, names_Extending } from "../names"
 import { tests_rendered } from "../tests"
 import { instance_Config } from "./instance"
 
@@ -24,19 +24,19 @@ import { instance_Config } from "./instance"
 const Tags = ["KHR"]
 //__________________
 function spec_create (extra :string[] = [], pointers :string[] = []) :astTF {
-  const ast      = atf_create()
-  const handles  = atf_add_module(ast, { path: "vulkan/handles.atf", source: "" })
-  const commands = atf_add_module(ast, { path: "vulkan/commands.atf", source: "" })
-  const open     = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, handles, "_"), field: true }) } })
-  const handle   = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, handles, "VkInstance"), keyword: atf_add_identifier(ast, handles, "enum"), fields: open } }) } })
+  const ast       = atf_create()
+  const handles   = atf_add_module(ast, { path: "vulkan/handles.atf", source: "" })
+  const functions = atf_add_module(ast, { path: "vulkan/commands.atf", source: "" })
+  const open      = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, handles, "_"), field: true }) } })
+  const handle    = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, handles, "VkInstance"), keyword: atf_add_identifier(ast, handles, "enum"), fields: open } }) } })
   atf_module(ast, handles).body = handle
-  const command = (name :string) => atf_add_statement(ast, { procedure: { id: atf_add_procedure(ast, { name: atf_add_identifier(ast, commands, name), impure: true }) } })
-  const pointer = (name :string) => atf_add_statement(ast, { type: { id: atf_add_type(ast, { procedure: {
-    id       : atf_add_procedure(ast, { name: atf_add_identifier(ast, commands, name), impure: true }),
+  const procedure = (name :string) => atf_add_statement(ast, { procedure: { id: atf_add_procedure(ast, { name: atf_add_identifier(ast, functions, name), impure: true }) } })
+  const pointer   = (name :string) => atf_add_statement(ast, { type: { id: atf_add_type(ast, { procedure: {
+    id       : atf_add_procedure(ast, { name: atf_add_identifier(ast, functions, name), impure: true }),
     mutable  : false,
     optional : false,
   } }) } })
-  atf_module(ast, commands).body = atf_statement_chain(ast, [command("vkCreateInstance"), command("vkDestroyInstance"), command("vkCreateDevice"), ...extra.map(command), ...pointers.map(pointer)])
+  atf_module(ast, functions).body = atf_statement_chain(ast, [procedure("vkCreateInstance"), procedure("vkDestroyInstance"), procedure("vkCreateDevice"), ...extra.map(procedure), ...pointers.map(pointer)])
   const structs = atf_add_module(ast, { path: "vulkan/structs.atf", source: "" })
   const field   = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, structs, "flags"), field: true }) } })
   const info    = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, structs, "VkInstanceCreateInfo"), keyword: atf_add_identifier(ast, structs, "struct"), fields: field } }) } })
@@ -80,7 +80,7 @@ function name (ast :astTF, module :Id, identifier :unknown) :string {
   return atf_source(ast, module, (identifier as Identifier).location as Location)
 }
 //__________________
-function commands (ast :astTF) :Id[] {
+function functions (ast :astTF) :Id[] {
   const namespace = chain(ast, atf_module(ast, 0).body)
     .map((id) => atf_statement(ast, id))
     .find((statement) => "expression" in statement)
@@ -118,14 +118,110 @@ describe("mvulkan.generator.object | handle", () => {
     return atf_add_procedure(ast, { name: atf_add_identifier(ast, module, "vkSpin"), arguments: argument, impure: true })
   }
 
-  it("must give the handle of a command, which is the type of its first argument", () => {
+  it("must give the handle of a function, which is the type of its first argument", () => {
     const ast = atf_create()
     expect(object_handle(ast, 0, procedure_create(ast, "VkPhysicalDevice"))).toBe("VkPhysicalDevice")
   })
 
-  it("must give no handle for a command without arguments", () => {
+  it("must give no handle for a function without arguments", () => {
     const ast = atf_create()
     expect(object_handle(ast, 0, procedure_create(ast, null))).toBeNull()
+  })
+
+  it("must list the function argument type names through pointers", () => {
+    const ast      = atf_create()
+    const module   = atf_add_module(ast, { path: "test.atf", source: "" })
+    const shader   = atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "VkShaderModule") } })
+    const second   = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "shader"), dataType: atf_add_expression_type(ast, atf_add_type(ast, { ptr: { target: atf_add_expression_type(ast, shader) } })) })
+    const first    = atf_add_binding(ast, { name: atf_add_identifier(ast, module, "device"), dataType: atf_add_expression_type(ast, atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "VkDevice") } })), next: second })
+    const function_id = atf_add_procedure(ast, { name: atf_add_identifier(ast, module, "vkSpin"), arguments: first, impure: true })
+    expect(object_arguments(ast, module, function_id)).toEqual(["VkDevice", "VkShaderModule"])
+  })
+})
+
+
+describe("mvulkan.generator.object | isMember", () => {
+  const shader = { ...instance_Config, handle: "VkShaderModule", object: ["shader"] }
+  const vendors = ["KHR", "EXT", "ARM"]
+
+  it("must be a member when an argument is the object handle", () => {
+    expect(object_isMember(shader, ["VkDevice", "VkShaderModule"], vendors)).toBe(true)
+  })
+
+  it("must be a member when an argument is an object struct", () => {
+    expect(object_isMember(shader, ["VkDevice", "VkShaderModuleCreateInfo", "VkShaderModuleIdentifierEXT"], vendors)).toBe(true)
+  })
+
+  it("must not be a member when an argument is a struct of a longer handle", () => {
+    const pipeline = { ...instance_Config, handle: "VkPipeline", object: ["pipeline"] }
+    expect(object_isMember(pipeline, ["VkDevice", "VkPipelineLayoutCreateInfo"], vendors, ["VkPipeline", "VkPipelineLayout"])).toBe(false)
+    expect(object_isMember(pipeline, ["VkDevice", "VkPipelineGizmoInfo"], vendors, ["VkPipeline", "VkPipelineLayout"])).toBe(true)
+  })
+
+  it("must not be a member when the arguments are another handle", () => {
+    expect(object_isMember(shader, ["VkDevice", "VkShaderEXT"], vendors)).toBe(false)
+    expect(object_isMember(shader, ["VkDevice", "VkShaderInstrumentationCreateInfoARM", "VkShaderInstrumentationARM"], vendors)).toBe(false)
+  })
+
+  const handles = ["VkInstance", "VkDevice", "VkGizmo"]
+  function procedure_add (ast :astTF, name :string, args :[string, string][], structs :[string, string, string][] = []) :void {
+    const module = 1
+    const type   = (type_name :string) => atf_add_expression_type(ast, atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, type_name) } }))
+    const added  = structs.map(([struct, field, field_type]) => atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: {
+      name    : atf_add_identifier(ast, module, struct),
+      keyword : atf_add_identifier(ast, module, "struct"),
+      fields  : atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, field), dataType: type(field_type), field: true }) } }),
+    } }) } }))
+    let first :Id | undefined = undefined
+    for (const [arg, arg_type] of [...args].reverse()) first = atf_add_binding(ast, { name: atf_add_identifier(ast, module, arg), dataType: type(arg_type), next: first })
+    const procedure = atf_add_statement(ast, { procedure: { id: atf_add_procedure(ast, { name: atf_add_identifier(ast, module, name), arguments: first, impure: true }) } })
+    atf_module(ast, module).body = atf_statement_chain(ast, [...added, procedure, ...chain(ast, atf_module(ast, module).body)])
+  }
+
+  it("must not copy a function with another handle as argument and no object argument", () => {
+    const ast = spec_create()
+    procedure_add(ast, "vkDestroyInstanceGizmo", [["device", "VkDevice"], ["gizmo", "VkGizmo"]])
+    expect(tests_rendered(object_create(ast, Tags, instance_Config, handles))).not.toContain("vkDestroyInstanceGizmo")
+  })
+
+  it("must copy a function without another handle as argument", () => {
+    const ast = spec_create()
+    procedure_add(ast, "vkGetInstanceSpinProperties", [["device", "VkDevice"], ["properties", "VkInstanceSpinProperties"]])
+    expect(tests_rendered(object_create(ast, Tags, instance_Config, handles))).toContain("C.vkGetInstanceSpinProperties")
+  })
+
+  it("must copy a function with another handle as argument and an object handle field in a struct argument", () => {
+    const ast = spec_create()
+    procedure_add(ast, "vkGetInstanceGizmo", [["device", "VkDevice"], ["gizmo", "VkGizmo"], ["info", "VkGizmoInfoKHR"]], [["VkGizmoInfoKHR", "instance", "VkInstance"]])
+    expect(tests_rendered(object_create(ast, Tags, instance_Config, handles))).toContain("C.vkGetInstanceGizmo")
+  })
+
+  it("must not copy a function with another handle as argument and an object struct field in a struct argument", () => {
+    const ast = spec_create()
+    procedure_add(ast, "vkSetInstanceGizmo", [["device", "VkDevice"], ["gizmo", "VkGizmo"], ["info", "VkGizmoInfoKHR"]], [["VkGizmoInfoKHR", "create", "VkInstanceCreateInfo"]])
+    expect(tests_rendered(object_create(ast, Tags, instance_Config, handles))).not.toContain("vkSetInstanceGizmo")
+  })
+
+  it("must give the type name through pointers and array elements", () => {
+    const ast     = atf_create()
+    const module  = atf_add_module(ast, { path: "test.atf", source: "" })
+    const element = atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, "VkPhysicalDevice") } })
+    const array   = atf_add_expression_type(ast, atf_add_type(ast, { array: { element } }))
+    const pointer = atf_add_expression_type(ast, atf_add_type(ast, { ptr: { target: atf_add_expression_type(ast, element) } }))
+    expect(object_type_name(ast, module, array)).toBe("VkPhysicalDevice")
+    expect(object_type_name(ast, module, pointer)).toBe("VkPhysicalDevice")
+    expect(object_type_name(ast, module, undefined)).toBeNull()
+  })
+
+  it("must map each struct name to its field type names", () => {
+    const ast    = atf_create()
+    const module = atf_add_module(ast, { path: "test.atf", source: "" })
+    const type   = (name :string) => atf_add_expression_type(ast, atf_add_type(ast, { primitive: { name: atf_add_identifier(ast, module, name) } }))
+    const first  = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "gizmo"), dataType: type("VkGizmo"), field: true }) } })
+    const second = atf_add_statement(ast, { variable: { id: atf_add_binding(ast, { name: atf_add_identifier(ast, module, "count"), dataType: atf_add_expression_type(ast, atf_add_type(ast, { ptr: { target: type("uint32_t") } })), field: true }) } })
+    const fields = atf_statement_chain(ast, [first, second])
+    atf_module(ast, module).body = atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: { name: atf_add_identifier(ast, module, "VkGizmoInfo"), keyword: atf_add_identifier(ast, module, "struct"), fields } }) } })
+    expect(object_structs(ast).get("VkGizmoInfo")).toEqual(["VkGizmo", "uint32_t"])
   })
 })
 
@@ -133,6 +229,28 @@ describe("mvulkan.generator.object | handle", () => {
 describe("mvulkan.generator.object | type", () => {
   it("must name a member type of a handle", () => {
     expect(object_type(instance_Config, "VkInstanceCreateInfo", Tags)).toBe("create_args")
+  })
+
+  it("must name the member type of an extending struct as a type", () => {
+    names_Extending.add("VkImageFormatListCreateInfo")
+    expect(object_type({ ...instance_Config, handle: "VkImage", object: ["image"] }, "VkImageFormatListCreateInfo", Tags)).toBe("FormatListCreate")
+    names_Extending.delete("VkImageFormatListCreateInfo")
+  })
+
+  it("must name the member type of a struct listed in the owned table", () => {
+    const pipeline = { ...instance_Config, handle: "VkPipeline", object: ["pipeline"] }
+    expect(object_type(pipeline, "VkComputePipelineCreateInfo", Tags)).toBe("create_compute_args")
+    expect(object_type(pipeline, "VkGraphicsPipelineCreateInfo", Tags)).toBe("create_graphics_args")
+  })
+
+  it("must not name a member type of a longer handle", () => {
+    const image = { ...instance_Config, handle: "VkImage", object: ["image"] }
+    expect(object_type(image, "VkImageViewCreateInfo", Tags, ["VkImage", "VkImageView"])).toBeNull()
+    expect(object_type(image, "VkImageCreateInfo", Tags, ["VkImage", "VkImageView"])).toBe("create_args")
+  })
+
+  it("must not name a member type listed in the types table", () => {
+    expect(object_type({ ...instance_Config, handle: "VkPipeline", object: ["pipeline"] }, "VkPipelineShaderStageCreateInfo", Tags)).toBeNull()
   })
 
   it("must name a member type of a handle with a vendor tag", () => {
@@ -260,9 +378,9 @@ describe("mvulkan.generator.object | create", () => {
     expect(ast.data.modules.map((module) => module.path)).toEqual(["instance.atf"])
   })
 
-  it("must copy only the instance commands into the C namespace", () => {
+  it("must copy only the instance functions into the C namespace", () => {
     const ast   = object_create(spec_create(), Tags, instance_Config)
-    const names = commands(ast).map((id) => name(ast, 0, ast.data.procedures[id]?.name))
+    const names = functions(ast).map((id) => name(ast, 0, ast.data.procedures[id]?.name))
     expect(names).toEqual(["vkCreateInstance", "vkDestroyInstance"])
   })
 
@@ -300,7 +418,7 @@ describe("mvulkan.generator.object | create", () => {
     }
   })
 
-  it("must alias every command member of the type at the module level", () => {
+  it("must alias every function member of the type at the module level", () => {
     const ast     = object_create(spec_create(), Tags, instance_Config)
     const aliases = chain(ast, atf_module(ast, 0).body)
       .map((id) => atf_statement(ast, id))
@@ -319,9 +437,9 @@ describe("mvulkan.generator.object | create", () => {
     expect(pragmas === undefined ? null : atf_pragma_find(ast, 0, pragmas, "extern")).not.toBeNull()
   })
 
-  it("must mark every command of the C namespace as extern", () => {
+  it("must mark every function of the C namespace as extern", () => {
     const ast = object_create(spec_create(), Tags, instance_Config)
-    for (const id of commands(ast)) {
+    for (const id of functions(ast)) {
       const first = ast.data.procedures[id]?.pragmas as Id | undefined
       expect(first === undefined ? null : atf_pragma_find(ast, 0, first, "extern")).not.toBeNull()
     }
@@ -334,7 +452,7 @@ describe("mvulkan.generator.object | create", () => {
     handle.pragmas = atf_add_pragma_key(spec, 0, "dispatchable")
     const ast = object_create(spec, Tags, instance_Config)
     atf_pragma_filter(ast, object_Pragmas)
-    for (const id of commands(ast)) {
+    for (const id of functions(ast)) {
       const first = ast.data.procedures[id]?.pragmas as Id
       expect(atf_pragma(ast, first).next).toBeUndefined()
     }
@@ -351,13 +469,13 @@ describe("mvulkan.generator.object | create", () => {
     for (const procedure of spec.data.procedures) procedure.pragmas = atf_add_pragma_key(spec, 1, "inline")
     const ast = object_create(spec, Tags, instance_Config)
     atf_pragma_filter(ast, object_Pragmas)
-    for (const id of commands(ast)) {
+    for (const id of functions(ast)) {
       const first = ast.data.procedures[id]?.pragmas as Id | undefined
       expect(first === undefined ? null : atf_pragma_find(ast, 0, first, "inline")).not.toBeNull()
     }
   })
 
-  it("must skip the member of a command that is an alias of another command", () => {
+  it("must skip the member of a function that is an alias of another function", () => {
     const spec  = spec_create(["vkCreateInstanceKHR"])
     const alias = spec.data.procedures.find((procedure) => name(spec, 1, procedure.name) === "vkCreateInstanceKHR")
     if (alias !== undefined) alias.pragmas = atf_add_pragma(spec, { key: atf_add_expression_identifier(spec, 1, "alias"), value: atf_add_expression_identifier(spec, 1, "vkCreateInstance") })
@@ -374,7 +492,7 @@ describe("mvulkan.generator.object | create", () => {
     expect(object_platform("vulkan/commands.atf")).toBeNull()
   })
 
-  it("must put the member of a platform command inside the namespace of its platform", () => {
+  it("must put the member of a platform function inside the namespace of its platform", () => {
     const spec     = spec_create()
     const platform = atf_add_module(spec, { path: "vulkan/platform/gizmo.atf", source: "" })
     atf_module(spec, platform).body = atf_add_statement(spec, { procedure: { id: atf_add_procedure(spec, { name: atf_add_identifier(spec, platform, "vkResetInstance"), impure: true }) } })
@@ -382,7 +500,7 @@ describe("mvulkan.generator.object | create", () => {
     expect(code).toContain("  namespace gizmo:\n    alias reset = C.vkResetInstance\n")
   })
 
-  it("must keep the vendor tag of a command whose member name is taken", () => {
+  it("must keep the vendor tag of a function whose member name is taken", () => {
     const code = tests_rendered(object_create(spec_create(["vkCreateInstanceKHR"]), Tags, instance_Config))
     expect(code).toContain("alias create = C.vkCreateInstance\n")
     expect(code).toContain("alias create_khr = C.vkCreateInstanceKHR\n")
@@ -393,7 +511,17 @@ describe("mvulkan.generator.object | create", () => {
     expect(members(ast).slice(0, 3)).toEqual(["Flag=vk.instance.Flag", "Flags=vk.instance.Flags", "create_args=vk.instance.create_args"])
   })
 
-  it("must put each command's function pointer in the Fn section", () => {
+  it("must give the object module path as its file path words", () => {
+    expect(object_module_path({ ...instance_Config, path: "gizmo/instance.atf" })).toEqual(["gizmo", "instance"])
+    expect(object_module_path(instance_Config)).toEqual(["instance"])
+  })
+
+  it("must alias each object type from the object module path", () => {
+    const ast = object_create(spec_create(), Tags, { ...instance_Config, path: "gizmo/instance.atf" })
+    expect(members(ast).slice(0, 3)).toEqual(["Flag=vk.gizmo.instance.Flag", "Flags=vk.gizmo.instance.Flags", "create_args=vk.gizmo.instance.create_args"])
+  })
+
+  it("must put each function's function pointer in the Fn section", () => {
     const code = tests_rendered(object_create(spec_create(["vkGetInstanceProcAddr"], ["PFN_vkCreateInstance", "PFN_vkGetInstanceProcAddr", "PFN_vkCreateDevice"]), Tags, instance_Config))
     expect(code).toContain(
       "#_______________________________________\n" +
@@ -410,13 +538,13 @@ describe("mvulkan.generator.object | create", () => {
     expect(object_pointer_name(["surface", "capabilities", "get2_ext"])).toBe("SurfaceCapabilitiesGet2Ext")
   })
 
-  it("must name the function pointer of a command after its member, vendor tag included", () => {
+  it("must name the function pointer of a function after its member, vendor tag included", () => {
     const code = tests_rendered(object_create(spec_create(["vkCreateInstanceKHR"], ["PFN_vkCreateInstance", "PFN_vkCreateInstanceKHR"]), Tags, instance_Config))
     expect(code).toContain("  type Create = proc () :void\n")
     expect(code).toContain("  type CreateKhr = proc () :void\n")
   })
 
-  it("must skip function pointers of other commands", () => {
+  it("must skip function pointers of other functions", () => {
     const code = tests_rendered(object_create(spec_create(["vkGetInstanceProcAddr"], ["PFN_vkGetInstanceProcAddr", "PFN_vkGetInstanceProcAddrKHR"]), Tags, instance_Config))
     expect(code.split("type ProcGet").length - 1).toBe(1)
   })
@@ -524,10 +652,10 @@ describe("mvulkan.generator.object | create", () => {
     expect(categories.get(members[2] as object_Member)).toBe("Create/Destroy")
   })
 
-  it("must categorize a command by the verb of its spec name", () => {
-    expect(object_category_command("vkGetPhysicalDeviceSurfaceCapabilitiesKHR")).toBe("Access Helpers")
-    expect(object_category_command("vkCreateInstance")).toBe("Create/Destroy")
-    expect(object_category_command("vkResetGizmo")).toBe("Process")
+  it("must categorize a function by the verb of its spec name", () => {
+    expect(object_category_function("vkGetPhysicalDeviceSurfaceCapabilitiesKHR")).toBe("Access Helpers")
+    expect(object_category_function("vkCreateInstance")).toBe("Create/Destroy")
+    expect(object_category_function("vkResetGizmo")).toBe("Process")
   })
 
   it("must keep a member name that is not taken", () => {
@@ -579,12 +707,18 @@ describe("mvulkan.generator.object | create", () => {
     expect(code).toContain("\n  # Access Helpers\n  namespace proc:\n")
   })
 
-  it("must not name a member for another object's command", () => {
+  it("must not name a member for another object's function", () => {
     expect(object_member(instance_Config, names_path("vkCreateDevice", Tags))).toBeNull()
     expect(object_member(instance_Config, names_path("vkEnumeratePhysicalDevices", Tags))).toBeNull()
   })
 
-  it("must name the Cmd commands as command buffer members", () => {
+  it("must not name a member for a function of its own submodule", () => {
+    const image = { ...instance_Config, handle: "VkImage", object: ["image"] }
+    expect(object_member(image, names_path("vkCreateImageView", Tags), "VkDevice")).toBeNull()
+    expect(object_member(image, names_path("vkDestroyImageView", Tags), "VkDevice")).toBeNull()
+  })
+
+  it("must name the Cmd functions as command buffer members", () => {
     const buffer = { ...instance_Config, handle: "VkCommandBuffer", object: ["command", "buffer"] }
     expect(object_member(buffer, names_path("vkCmdClearColorImage", Tags), "VkCommandBuffer")).toEqual(["clear", "color"])
     expect(object_member(buffer, names_path("vkCmdBindPipeline", Tags), "VkCommandBuffer")).toEqual(["pipeline", "enable"])
@@ -595,21 +729,21 @@ describe("mvulkan.generator.object | create", () => {
     expect(object_member(buffer, names_path("vkCmdPipelineBarrier", Tags), "VkCommandBuffer")).toEqual(["pipeline", "barrier"])
   })
 
-  it("must not name a member for a command named under a sibling object", () => {
+  it("must not name a member for a function named under a sibling object", () => {
     const physical = { ...instance_Config, handle: "VkPhysicalDevice", object: ["device", "physical"] }
     expect(object_member(physical, names_path("vkCreateDevice", Tags), "VkPhysicalDevice")).toBeNull()
   })
 
-  it("must not name a member for a command outside of an object without parent", () => {
+  it("must not name a member for a function outside of an object without parent", () => {
     expect(object_member(instance_Config, names_path("vkCreateXlibSurfaceKHR", Tags), "VkInstance")).toBeNull()
   })
 
-  it("must not name a member for a command that takes another handle", () => {
+  it("must not name a member for a function that takes another handle", () => {
     const buffer = { ...instance_Config, handle: "VkCommandBuffer", object: ["command", "buffer"] }
     expect(object_member(buffer, names_path("vkCreateCommandPool", Tags), "VkDevice")).toBeNull()
   })
 
-  it("must declare the Instance type with a member alias for each of its commands", () => {
+  it("must declare the Instance type with a member alias for each of its functions", () => {
     const ast    = object_create(spec_create(), Tags, instance_Config)
     const handle = chain(ast, atf_module(ast, 0).body).map((id) => atf_statement(ast, id)).find((statement) => "type" in statement)
     const entry  = atf_type(ast, (handle?.type as { id :Id }).id)

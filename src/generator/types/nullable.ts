@@ -3,13 +3,15 @@
 //:___________________________________________________________________________
 // @deps astTF
 import type { astTF, Id, Identifier, Location } from "@heysokam/astTF"
-import { atf_walk, atf_procedure, atf_binding, atf_source, atf_expression_type } from "@heysokam/astTF/helpers"
+import { atf_walk, atf_procedure, atf_binding, atf_source, atf_expression_type, atf_pragma_find, atf_add_expression_literal } from "@heysokam/astTF/helpers"
 
 
 //______________________________________
 // @section Nullable: Configuration
 //____________________________
-export const nullable_Return = "return"
+export const nullable_Return     = "return"
+export const nullable_Unvalidated = "noautovalidity"
+export const nullable_Nil         = { kind: 5, value: "nil" }
 export const nullable_Symbols :Record<string, string[]>= {
   PFN_vkDebugUtilsMessengerCallbackEXT : ["pUserData"],
   vkGetInstanceProcAddr                : [nullable_Return],
@@ -24,7 +26,22 @@ export function nullable_type (ast :astTF, expression :Id) :void {
   if (variant !== undefined) variant.optional = true
 }
 //__________________
+export function nullable_unvalidated (ast :astTF) :void {
+  for (let module = 0; module < ast.data.modules.length; module++) {
+    atf_walk(ast, module, { binding: (id) => {
+      const binding = atf_binding(ast, id)
+      if (binding.field !== true || binding.dataType === undefined || binding.pragmas === undefined) return
+      if (atf_pragma_find(ast, module, binding.pragmas, nullable_Unvalidated) === null) return
+      const entry = atf_expression_type(ast, binding.dataType)
+      if (!("ptr" in entry)) return
+      entry.ptr.optional = true
+      if (binding.value === undefined) binding.value = atf_add_expression_literal(ast, module, nullable_Nil.kind, nullable_Nil.value)
+    }})
+  }
+}
+//__________________
 export function nullable_convert (ast :astTF) :void {
+  nullable_unvalidated(ast)
   for (let module = 0; module < ast.data.modules.length; module++) {
     atf_walk(ast, module, { procedure: (id) => {
       const procedure = atf_procedure(ast, id)

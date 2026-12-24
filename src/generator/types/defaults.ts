@@ -17,6 +17,7 @@ export const defaults_Integer  = 0
 export const defaults_Null     = "Null"
 export const defaults_Flags    = ["VkFlags", "VkFlags64"]
 export const defaults_None     = "none"
+export const defaults_Union    = "union"
 export type  defaults_Kind     = "integer" | "handle" | "flags" | "object"
 
 
@@ -117,12 +118,30 @@ export function defaults_structs (ast :astTF) :void {
   }
 }
 //__________________
+export function defaults_unions (ast :astTF) :Set<Id> {
+  const result = new Set<Id>()
+  for (let module = 0; module < ast.data.modules.length; module++) {
+    atf_walk(ast, module, { type: (id) => {
+      const entry = atf_type(ast, id)
+      if (!("object" in entry) || entry.object.keyword === undefined) return
+      if (atf_source(ast, module, (entry.object.keyword as Identifier).location as Location) !== defaults_Union) return
+      for (let field = entry.object.fields as Id | undefined; field !== undefined; field = (Object.values(atf_statement(ast, field))[0] as { next ?:Id } | undefined)?.next) {
+        const member = atf_statement(ast, field)
+        if ("variable" in member) result.add(member.variable.id)
+      }
+    }})
+  }
+  return result
+}
+//__________________
 export function defaults_convert (ast :astTF) :void {
   defaults_structs(ast)
   const declarations = defaults_declarations(ast)
+  const unions       = defaults_unions(ast)
   for (let module = 0; module < ast.data.modules.length; module++) {
     atf_walk(ast, module, { binding: (id) => {
       const binding = atf_binding(ast, id)
+      if (unions.has(id)) return void (binding.value = undefined)
       if (binding.field !== true || binding.value !== undefined || binding.dataType === undefined) return
       const expression = atf_expression(ast, binding.dataType)
       if (!("type" in expression)) return

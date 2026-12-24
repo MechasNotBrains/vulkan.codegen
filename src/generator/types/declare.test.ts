@@ -11,7 +11,7 @@ import {
   atf_add_expression_identifier, atf_add_expression_type, atf_add_expression_literal, atf_add_pragma, atf_add_expression_type_primitive,
 } from "@heysokam/astTF/helpers"
 // @deps generator
-import { declare_module, declare_names, declare_listed, declare_derived, declare_flags, declare_derived_type, declare_member, declare_declared, declare_aliases, declare_submodules, declare_chain } from "./declare"
+import { declare_module, declare_names, declare_listed, declare_derived, declare_flags, declare_derived_type, declare_member, declare_declared, declare_aliases, declare_submodules, declare_chain, declare_nested } from "./declare"
 import { functions_Spec } from "../functions"
 import { constants_Spec } from "../constants"
 import { object_Subtypes } from "../object/create"
@@ -96,6 +96,29 @@ describe("mvulkan.generator.types | declare", () => {
     expect(code).toContain("namespace spin:\n  type Gizmo")
   })
 
+  it("must declare a listed type inside the listed type its table path names", () => {
+    names_Types.VkGizmoInfo  = ["application", "Gizmo"]
+    names_Types.VkWidgetInfo = ["application", "Gizmo", "Widget"]
+    const code = tests_rendered(declare_module(spec_create(), ["VkGizmoInfo", "VkWidgetInfo"], "application", Tags))
+    delete names_Types.VkGizmoInfo
+    delete names_Types.VkWidgetInfo
+    expect(code).toContain("type Gizmo {.extern.}= object\n  spin")
+    expect(code).toContain("\n  type Widget {.extern.}= object")
+    expect(code).not.toContain("namespace Gizmo:")
+  })
+
+  it("must move the nested listed types into their owner and keep the rest", () => {
+    names_Types.VkGizmoInfo  = ["application", "Gizmo"]
+    names_Types.VkWidgetInfo = ["application", "Gizmo", "Widget"]
+    const result = atf_create()
+    const module = atf_add_module(result, { path: modules_Paths.application, source: "" })
+    const listed = declare_listed(spec_create(), ["VkGizmoInfo", "VkWidgetInfo"], Tags, result, module)
+    const kept   = declare_nested(result, module, listed)
+    delete names_Types.VkGizmoInfo
+    delete names_Types.VkWidgetInfo
+    expect(kept.map((entry) => entry.name)).toEqual(["VkGizmoInfo"])
+  })
+
   it("must give a listed type the path of its namespace", () => {
     names_Types.VkGizmoInfo = ["spin", "Gizmo"]
     modules_Declared.spin   = "application"
@@ -111,6 +134,35 @@ describe("mvulkan.generator.types | declare", () => {
     names_Types.VkGizmoInfo = ["validation", "Gizmo"]
     const result = atf_create()
     const module = atf_add_module(result, { path: modules_Paths.validation, source: "" })
+    const listed = declare_listed(spec_create(), ["VkGizmoInfo"], Tags, result, module)
+    delete names_Types.VkGizmoInfo
+    expect(listed.map((entry) => entry.path)).toEqual([[]])
+  })
+
+  it("must give a listed type of a module the path of the namespace between the module and its name", () => {
+    names_Types.VkGizmoInfo = ["validation", "debug", "Gizmo"]
+    const result = atf_create()
+    const module = atf_add_module(result, { path: modules_Paths.validation, source: "" })
+    const listed = declare_listed(spec_create(), ["VkGizmoInfo"], Tags, result, module)
+    delete names_Types.VkGizmoInfo
+    expect(listed.map((entry) => entry.path)).toEqual([["debug"]])
+  })
+
+  it("must not give a namespace path to a listed type nested in another listed type", () => {
+    names_Types.VkGizmoInfo  = ["application", "Gizmo"]
+    names_Types.VkWidgetInfo = ["application", "Gizmo", "Widget"]
+    const result = atf_create()
+    const module = atf_add_module(result, { path: modules_Paths.application, source: "" })
+    const listed = declare_listed(spec_create(), ["VkGizmoInfo", "VkWidgetInfo"], Tags, result, module)
+    delete names_Types.VkGizmoInfo
+    delete names_Types.VkWidgetInfo
+    expect(listed.map((entry) => entry.path)).toEqual([[], []])
+  })
+
+  it("must not give a namespace path to a listed type of a submodule", () => {
+    names_Types.VkGizmoInfo = ["image", "sampler", "Gizmo"]
+    const result = atf_create()
+    const module = atf_add_module(result, { path: modules_Paths.image, source: "" })
     const listed = declare_listed(spec_create(), ["VkGizmoInfo"], Tags, result, module)
     delete names_Types.VkGizmoInfo
     expect(listed.map((entry) => entry.path)).toEqual([[]])

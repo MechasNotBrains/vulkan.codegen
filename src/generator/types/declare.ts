@@ -96,7 +96,7 @@ export type declare_Derived = { name :string, path :string[], declared ?:string,
 export function declare_member (names :Map<string, string[]>, handles :string[], name :string) :declare_Derived | null {
   const path   = names.get(name)
   const member = path?.[path.length - 1]
-  if (path === undefined || member === undefined || handles.includes(name) || !names_member_is(member)) return null
+  if (path === undefined || member === undefined || handles.includes(name) || !names_member_is(member, name)) return null
   const owner  = path.slice(0, -1).join(".")
   const handle = handles.find((entry) => names.get(entry)?.join(".") === owner)
   if (handle === undefined) return null
@@ -226,18 +226,36 @@ export function declare_chain (ast :astTF, first :Id) :Id[] {
 //__________________
 export type declare_Listed = { name :string, path :string[], id :Id }
 export function declare_listed (spec :astTF, names :string[], tags :string[], result :astTF, module :Id, handles :string[] = []) :declare_Listed[] {
+  const owners = new Set(Object.values(names_Types).map((path) => path.at(-1) ?? ""))
   return names.flatMap((name) => {
     const id         = declare_type(spec, name, tags, result, module, handles)
     const path       = names_Types[name] ?? []
     const namespaced = path.length > 1 && !((path[0] ?? "") in modules_Paths)
-    return id === null ? [] : [{ name, path: namespaced ? path.slice(0, -1) : [], id }]
+    const submodules = modules_Submodules[path[0] ?? ""] ?? []
+    const inner      = path.slice(1, -1)
+    const nested     = inner.some((segment) => owners.has(segment)) || (inner.length > 0 && submodules.includes(inner[0] ?? ""))
+    return id === null ? [] : [{ name, path: namespaced ? path.slice(0, -1) : nested ? [] : inner, id }]
+  })
+}
+//__________________
+export function declare_nested (result :astTF, module :Id, listed :declare_Listed[]) :declare_Listed[] {
+  const owners = new Map(listed.map((entry) => [(names_Types[entry.name] ?? []).at(-1) ?? "", entry]))
+  return listed.filter((entry) => {
+    const path  = names_Types[entry.name] ?? []
+    const owner = path.length > 2 ? owners.get(path.at(-2) ?? "") : undefined
+    if (owner === undefined) return true
+    const object = atf_type(result, (atf_statement(result, owner.id).type as { id :Id }).id)
+    if (!("object" in object)) return true
+    const fields = object.object.fields as Id | undefined
+    object.object.fields = atf_statement_chain(result, [...(fields === undefined ? [] : declare_chain(result, fields)), entry.id])
+    return false
   })
 }
 //__________________
 export function declare_module (spec :astTF, names :string[], key :modules_Key, tags :string[], owners :Map<string, string[]> = new Map(), handles :string[] = [], constants :boolean = false) :astTF {
   const result  = atf_create()
   const module  = atf_add_module(result, { path: modules_path(key), source: "" })
-  const listed  = declare_listed(spec, names, tags, result, module, handles)
+  const listed  = declare_nested(result, module, declare_listed(spec, names, tags, result, module, handles))
   const derived = declare_derived(spec, key, tags, handles).map((entry) => ({ entry, types: declare_derived_type(spec, key, entry, tags, result, module, handles) }))
   const declared = constants ? constants_module(spec, tags, key, result, module) : []
   for (const handle of new Set(derived.flatMap(({ entry }) => entry.handle === undefined ? [] : [entry.handle]))) {

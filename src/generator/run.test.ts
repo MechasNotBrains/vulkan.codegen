@@ -115,7 +115,7 @@ describe("mvulkan.generator | run", () => {
     expect(readFileSync(minim("device/physical.atf"), "utf8")).toContain("type Physical {.backing:usize.}= enum\n")
   })
 
-  it("generates the physical device commands", () => {
+  it("generates the physical device functions", () => {
     const code = readFileSync(minim("device/physical.atf"), "utf8")
     expect(code).toContain("proc vkEnumeratePhysicalDevices (")
     expect(code).toContain("proc vkGetPhysicalDeviceProperties (")
@@ -136,6 +136,13 @@ describe("mvulkan.generator | run", () => {
     const code = readFileSync(minim("image.atf"), "utf8")
     expect(code).toContain("type SampleCountFlag {.backing:i32.}= enum\n")
     expect(code).toContain("type SampleCount = vk.Flags32[vk.image.SampleCountFlag]\n")
+  })
+
+  it("declares the query result flags in the query module with the b prefix on their digit value", () => {
+    const code = readFileSync(minim("query.atf"), "utf8")
+    expect(code).toContain("type ResultFlag {.backing:i32.}= enum\n")
+    expect(code).toContain("  b64 = 0,\n")
+    expect(code).toContain("type Result = vk.Flags32[vk.query.ResultFlag]\n")
   })
 
   it("declares CompressionRateFixedFlag and CompressionRateFixed in the image module", () => {
@@ -207,7 +214,7 @@ describe("mvulkan.generator | run", () => {
     expect(readFileSync(minim("command.atf"), "utf8")).toContain("alias Buffer = buffer.Buffer\n")
   })
 
-  it("generates the Cmd commands on the command buffer object", () => {
+  it("generates the Cmd functions on the command buffer object", () => {
     const code = readFileSync(minim("command/buffer.atf"), "utf8")
     expect(code).toContain(" = C.vkCmdClearColorImage\n")
     expect(code).toContain(" = C.vkCmdPipelineBarrier\n")
@@ -219,7 +226,33 @@ describe("mvulkan.generator | run", () => {
     expect(code).toContain("alias create_args = ")
     expect(code).toContain("  alias create = C.vkCreateImage\n")
     expect(code).toContain("  alias destroy = C.vkDestroyImage\n")
+  })
+
+  it("generates the image view object in the image module with its handle, create and destroy", () => {
+    const code = readFileSync(minim("image/view.atf"), "utf8")
     expect(code).toContain("type View {.backing:u64.}= enum\n")
+    expect(code).toContain("  alias create = C.vkCreateImageView\n")
+    expect(code).toContain("  alias destroy = C.vkDestroyImageView\n")
+    expect(readFileSync(minim("image.atf"), "utf8")).toContain("alias View = view.View\n")
+  })
+
+  it("generates the query pool object in the query module with its handle, create, destroy, results and reset", () => {
+    const code = readFileSync(minim("query/pool.atf"), "utf8")
+    expect(code).toContain("type Pool {.backing:u64.}= enum\n")
+    expect(code).toContain("  alias create = C.vkCreateQueryPool\n")
+    expect(code).toContain("  alias destroy = C.vkDestroyQueryPool\n")
+    expect(code).toContain("  alias results = C.vkGetQueryPoolResults\n")
+    expect(code).toContain("  alias reset = C.vkResetQueryPool\n")
+    expect(readFileSync(minim("query.atf"), "utf8")).toContain("alias Pool = pool.Pool\n")
+  })
+
+  it("generates the image sampler object in the image module with its handle, create and destroy", () => {
+    const code = readFileSync(minim("image/sampler.atf"), "utf8")
+    expect(code).toContain("type Sampler {.backing:u64.}= enum\n")
+    expect(code).toContain("  alias create = C.vkCreateSampler\n")
+    expect(code).toContain("  alias destroy = C.vkDestroySampler\n")
+    expect(code).toContain("type BorderColor {.backing:i32.}= enum\n")
+    expect(readFileSync(minim("image.atf"), "utf8")).toContain("alias Sampler = sampler.Sampler\n")
   })
 
   it("generates the logical device object with create, destroy, queue and queue2", () => {
@@ -238,7 +271,7 @@ describe("mvulkan.generator | run", () => {
     expect(code.match(/^type Queue /gm)?.length).toBe(1)
   })
 
-  it("leaves the queue debug label commands in the validation module", () => {
+  it("leaves the queue debug label functions in the validation module", () => {
     expect(readFileSync(minim("device/queue.atf"), "utf8")).not.toContain("vkQueueBeginDebugUtilsLabelEXT")
     expect(readFileSync(minim("validation.atf"), "utf8")).toContain("type QueueLabelBegin = ")
   })
@@ -266,7 +299,9 @@ describe("mvulkan.generator | run", () => {
   })
 
   it("aliases the clear namespace in the header of the types module", () => {
-    expect(readFileSync(minim(modules_Paths.types), "utf8")).toContain("namespace vk {.private.}:\n  alias clear = This.clear\n")
+    const code = readFileSync(minim(modules_Paths.types), "utf8")
+    expect(code).toContain("namespace vk {.private.}:\n")
+    expect(code).toContain("\n  alias clear = This.clear\n")
   })
 
   it("imports the clear namespace from the types module", () => {
@@ -283,6 +318,15 @@ describe("mvulkan.generator | run", () => {
     const code = readFileSync(minim(modules_Paths.types), "utf8")
     expect(code).toContain("type ISize {.extern.}= object\n")
     expect(code).toContain("type ISize3 {.extern.}= object\n")
+  })
+
+  it("declares the render pass handle in the pass submodule of the rendering module", () => {
+    expect(readFileSync(minim("rendering/pass.atf"), "utf8")).toContain("type Pass {.backing:u64.}= enum\n")
+    expect(readFileSync(minim("rendering.atf"), "utf8")).toContain("import ./rendering/pass\n")
+  })
+
+  it("declares Area in the types module", () => {
+    expect(readFileSync(minim(modules_Paths.types), "utf8")).toContain("type Area {.extern.}= object\n")
   })
 
   it("declares the queue family constants in the family namespace of the queue module", () => {
@@ -330,10 +374,111 @@ describe("mvulkan.generator | run", () => {
     expect(code).toContain("type Dependency = vk.Flags32[vk.sync.DependencyFlag]\n")
   })
 
+  it("declares the shader stage args in the shader module", () => {
+    expect(readFileSync(minim("shader.atf"), "utf8")).toContain("type stage_args {.extern.}= object\n")
+    expect(readFileSync(minim("pipeline.atf"), "utf8")).not.toContain("shaderStageCreate_args")
+  })
+
   it("declares the stage flags in the pipeline module", () => {
     const code = readFileSync(minim("pipeline.atf"), "utf8")
     expect(code).toContain("type StageFlag {.backing:i32.}= enum\n")
     expect(code).toContain("type Stage = vk.Flags32[vk.pipeline.StageFlag]\n")
+  })
+
+  it("names the extending structs of an object as types", () => {
+    const code = readFileSync(minim("image.atf"), "utf8")
+    expect(code).toContain("alias FormatListCreate = vk.image.FormatListCreate\n")
+    expect(code).not.toContain("formatListCreate_args")
+  })
+
+  it("declares the specialization entry inside the specialization type of the shader module", () => {
+    const code = readFileSync(minim("shader.atf"), "utf8")
+    expect(code).toContain("type Specialization {.extern.}= object\n")
+    expect(code).toContain("  type Entry {.extern.}= object\n")
+    expect(code).not.toContain("namespace Specialization:")
+  })
+
+  it("generates the pipeline object with create_compute, create_graphics and destroy", () => {
+    const code = readFileSync(minim("pipeline.atf"), "utf8")
+    expect(code).toContain("type Pipeline {.backing:u64.}= enum\n")
+    expect(code).toContain("  alias create_compute = C.vkCreateComputePipelines\n")
+    expect(code).toContain("  alias create_graphics = C.vkCreateGraphicsPipelines\n")
+    expect(code).toContain("  alias destroy = C.vkDestroyPipeline\n")
+  })
+
+  it("declares the pipeline create args in the pipeline module", () => {
+    const code = readFileSync(minim("pipeline.atf"), "utf8")
+    expect(code).toContain("type create_compute_args {.extern.}= object\n")
+    expect(code).toContain("type create_graphics_args {.extern.}= object\n")
+    expect(code).toContain("  alias create_compute_args = vk.pipeline.create_compute_args\n")
+    expect(code).toContain("  alias create_graphics_args = vk.pipeline.create_graphics_args\n")
+  })
+
+  it("declares the rendering types in the rendering module", () => {
+    expect(readFileSync(minim("rendering.atf"), "utf8")).toContain("type Rendering {.extern.}= object\n")
+  })
+
+  it("declares the pipeline state types in the state submodule of the pipeline module", () => {
+    expect(readFileSync(minim("pipeline/state.atf"), "utf8")).toContain("type Dynamic {.backing:i32.}= enum\n")
+    expect(readFileSync(minim("pipeline.atf"), "utf8")).toContain("import ./pipeline/state\n")
+  })
+
+  it("generates the pipeline layout object in the pipeline module", () => {
+    const code = readFileSync(minim("pipeline/layout.atf"), "utf8")
+    expect(code).toContain("  alias Constants = vk.pipeline.layout.Constants\n")
+    expect(code).toContain("type Layout {.backing:u64.}= enum\n")
+    expect(code).toContain("  alias create = C.vkCreatePipelineLayout\n")
+    expect(code).toContain("  alias destroy = C.vkDestroyPipelineLayout\n")
+    expect(readFileSync(minim("pipeline.atf"), "utf8")).toContain("alias Layout = layout.Layout\n")
+  })
+
+  it("generates the descriptor layout object in the descriptor module", () => {
+    const code = readFileSync(minim("descriptor/layout.atf"), "utf8")
+    expect(code).toContain("type Layout {.backing:u64.}= enum\n")
+    expect(code).toContain("  alias create = C.vkCreateDescriptorSetLayout\n")
+    expect(code).toContain("  alias destroy = C.vkDestroyDescriptorSetLayout\n")
+    expect(readFileSync(minim("descriptor.atf"), "utf8")).toContain("alias Layout = layout.Layout\n")
+  })
+
+  it("generates the descriptor pool and set objects in the descriptor module", () => {
+    const pool = readFileSync(minim("descriptor/pool.atf"), "utf8")
+    expect(pool).toContain("type Pool {.backing:u64.}= enum\n")
+    expect(pool).toContain("  alias create = C.vkCreateDescriptorPool\n")
+    expect(pool).toContain("  alias destroy = C.vkDestroyDescriptorPool\n")
+    expect(pool).toContain("  alias Size = vk.descriptor.pool.Size\n")
+    const set = readFileSync(minim("descriptor/set.atf"), "utf8")
+    expect(set).toContain("type Set {.backing:u64.}= enum\n")
+    expect(set).toContain("  alias allocate = C.vkAllocateDescriptorSets\n")
+    expect(set).toContain("  alias update = C.vkUpdateDescriptorSets\n")
+    const descriptor = readFileSync(minim("descriptor.atf"), "utf8")
+    expect(descriptor).toContain("alias Pool = pool.Pool\n")
+    expect(descriptor).toContain("alias Set = set.Set\n")
+  })
+
+  it("declares the descriptor types in the descriptor module", () => {
+    const code = readFileSync(minim("descriptor.atf"), "utf8")
+    expect(code).toContain("type Type {.backing:i32.}= enum\n")
+    expect(code).toContain("type Binding {.extern.}= object\n")
+    expect(code).toContain("type Image {.extern.}= object\n")
+    expect(code).toContain("type Buffer {.extern.}= object\n")
+    expect(code).toContain("type WriteSet {.extern.}= object\n")
+  })
+
+  it("generates the shader object", () => {
+    const code = readFileSync(minim("shader.atf"), "utf8")
+    expect(code).toContain("type Shader {.backing:u64.}= enum\n")
+    expect(code).toContain("  alias create = C.vkCreateShaderModule\n")
+    expect(code).toContain("  alias destroy = C.vkDestroyShaderModule\n")
+  })
+
+  it("declares the stage masks inside the stage flag enum of the shader module", () => {
+    expect(readFileSync(minim("shader.atf"), "utf8")).toContain("  const all_graphics :Stage= .create([.vertex, .tessellation_control, .tessellation_evaluation, .geometry, .fragment])\n")
+  })
+
+  it("declares the stage flags in the shader module", () => {
+    const code = readFileSync(minim("shader.atf"), "utf8")
+    expect(code).toContain("type StageFlag {.backing:i32.}= enum\n")
+    expect(code).toContain("type Stage = vk.Flags32[vk.shader.StageFlag]\n")
   })
 
   it("generates the memory object", () => {

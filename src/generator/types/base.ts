@@ -125,6 +125,7 @@ export const types_Bool = {
   set     : { name: "data", value: "true" },
   values  : { True: true, False: false, true: true, false: false } as Record<string, boolean>,
   ok      : { name: "ok", argument: "B", returns: "bool" },
+  from    : { name: "from", argument: "value", type: "bool" },
 }
 //__________________
 export function types_bool (ast :astTF, module :Id, name :string) :Id {
@@ -163,11 +164,22 @@ export function types_bool (ast :astTF, module :Id, name :string) :Id {
     body       : result_return(ast, module, atf_add_expression_affix_dot(ast, module, [types_Bool.ok.argument, types_Bool.data.name]), 2),
     impure     : true,
   }) } })
+  const created = atf_add_expression_call(ast, atf_add_expression_identifier(ast, module, types_Bool.object), [atf_add_binding(ast, {
+    name  : atf_add_identifier(ast, module, types_Bool.data.name),
+    value : atf_add_expression_identifier(ast, module, types_Bool.from.argument),
+  })])
+  const from   = atf_add_statement(ast, { procedure: { id: atf_add_procedure(ast, {
+    name       : atf_add_identifier(ast, module, types_Bool.from.name),
+    arguments  : atf_add_binding(ast, { name: atf_add_identifier(ast, module, types_Bool.from.argument), dataType: atf_add_expression_type_primitive(ast, module, types_Bool.from.type) }),
+    returnType : atf_add_expression_type_primitive(ast, module, name),
+    body       : result_return(ast, module, created, 2),
+    impure     : true,
+  }) } })
   const pragma = atf_add_pragma(ast, { key: atf_add_expression_identifier(ast, module, types_Bool.packed), value: atf_add_expression_identifier(ast, module, types_Bool.backing) })
   return atf_add_statement(ast, { type: { id: atf_add_type(ast, { object: {
     name    : atf_add_identifier(ast, module, name),
     keyword : atf_add_identifier(ast, module, "object"),
-    fields  : atf_statement_chain(ast, [data, unused, ...values, ok]),
+    fields  : atf_statement_chain(ast, [data, unused, ...values, ok, from]),
     pragmas : pragma,
   } }) } })
 }

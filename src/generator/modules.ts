@@ -19,8 +19,12 @@ export const modules_Paths = {
   image       : "image.atf",
   memory      : "memory.atf",
   pipeline    : "pipeline.atf",
+  shader      : "shader.atf",
+  descriptor  : "descriptor.atf",
   buffer      : "buffer.atf",
   attachment  : "attachment.atf",
+  rendering   : "rendering.atf",
+  query       : "query.atf",
   sync        : "sync.atf",
   result      : "result.atf",
   allocator   : "allocator.atf",
@@ -32,9 +36,14 @@ export const modules_Paths = {
 }
 //__________________
 export const modules_Submodules :Record<string, string[]>= {
-  device : ["physical", "logical", "queue"],
-  sync    : ["semaphore", "fence", "event"],
-  command : ["pool", "buffer"],
+  device     : ["physical", "logical", "queue"],
+  sync       : ["semaphore", "fence", "event"],
+  command    : ["pool", "buffer"],
+  image      : ["view", "sampler"],
+  pipeline   : ["layout", "state"],
+  descriptor : ["layout", "pool", "set"],
+  rendering  : ["pass"],
+  query      : ["pool"],
 }
 export const modules_Separator = "/"
 //__________________
@@ -60,6 +69,7 @@ export const modules_Declared :Record<string, modules_Key>= {
   Size3       : "types",
   ISize       : "types",
   ISize3      : "types",
+  Area        : "types",
   clear       : "types",
   Result      : "result",
   Allocator   : "allocator",
